@@ -776,7 +776,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     writeTool(
       "create_page",
       {
-        description: "Create a new page in BookStack",
+        description: "Create a new page in BookStack. Returns a short receipt (id, revision_count, url and similar), not the page; pass include_content: true to get the saved content back.",
         inputSchema: {
           name: z.string().describe("Page name"),
           book_id: z.coerce.number().min(1).describe("Book ID where the page will be created"),
@@ -810,7 +810,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     writeTool(
       "update_page",
       {
-        description: "Update an existing page. Pass book_id (and optionally chapter_id) to move the page to a different location, or priority to reorder it. To change one passage of a page, replace_in_page avoids resending the whole source.",
+        description: "Update an existing page. Pass book_id (and optionally chapter_id) to move the page to a different location, or priority to reorder it. To change one passage of a page, replace_in_page avoids resending the whole source. Returns a short receipt, not the page; pass include_content: true to get the saved content back.",
         inputSchema: {
           id: z.coerce.number().min(1),
           name: z.string().optional().describe("Optional: New page name"),
