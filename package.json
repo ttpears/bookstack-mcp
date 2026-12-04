@@ -1,6 +1,6 @@
 {
   "name": "bookstack-mcp",
-  "version": "5.7.3",
+  "version": "5.7.4",
   "description": "MCP server for BookStack wiki — search, read, create, and manage documentation via AI assistants",
   "type": "module",
   "bin": {
