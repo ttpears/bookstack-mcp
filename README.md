@@ -9,7 +9,7 @@
 
 Connect an AI assistant to your [BookStack](https://www.bookstackapp.com) wiki through the [Model Context Protocol](https://modelcontextprotocol.io). Search documentation, answer questions with source links, summarize books, and optionally maintain pages and other content.
 
-**Read-only by default.** The server exposes 21 read tools and, when enabled, 22 write tools. BookStack permissions still apply to every API request. Use a dedicated account with access to only the content the assistant should see.
+**Read-only by default.** The server exposes 21 read tools and, when enabled, 23 write tools. BookStack permissions still apply to every API request. Use a dedicated account with access to only the content the assistant should see.
 
 ## Quick Start
 

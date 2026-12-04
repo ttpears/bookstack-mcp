@@ -26,6 +26,60 @@ function validateUserIdFilters(query: string): void {
   }
 }
 
+// replace_in_page edits for the same page through this process run one at a time,
+// so two calls in parallel cannot both pass the revision check and overwrite each
+// other. Other BookStack clients are not covered; see BookStackClient.replaceInPage.
+const pageEditLocks = new Map<string, Promise<unknown>>();
+
+async function withPageEditLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
+  const previous = pageEditLocks.get(key) ?? Promise.resolve();
+  const run = previous.then(fn, fn);
+  const settled = run.then(() => undefined, () => undefined);
+  pageEditLocks.set(key, settled);
+  try {
+    return await run;
+  } finally {
+    if (pageEditLocks.get(key) === settled) pageEditLocks.delete(key);
+  }
+}
+
+/** The stored source an edit must be applied to, and the update field it saves through. */
+function readEditableSource(page: any): { field: 'markdown' | 'html'; content: string } {
+  // Stored Markdown is the source whenever it is present: BookStack clears it on any
+  // HTML save, so non-empty markdown means the last save was Markdown. The editor
+  // column alone is not enough. A page created through the API with markdown by an
+  // account without the "change editor" permission keeps editor "wysiwyg" while
+  // its source is Markdown, and saving html there would discard that source.
+  const isMarkdown = page?.editor === 'markdown' || (typeof page?.markdown === 'string' && page.markdown !== '');
+  if (isMarkdown) {
+    return { field: 'markdown', content: typeof page.markdown === 'string' ? page.markdown : '' };
+  }
+  if (typeof page?.raw_html !== 'string') {
+    // Rendered html has includes resolved and content filtering applied; saving it
+    // back would bake those into the page.
+    throw new PublicError('BookStack did not return the stored page HTML (raw_html), so the page cannot be edited safely in place. Use update_page instead.');
+  }
+  return { field: 'html', content: page.raw_html };
+}
+
+/** Index of the only occurrence of needle, counting overlapping matches. */
+function findSingleOccurrence(haystack: string, needle: string): number {
+  const first = haystack.indexOf(needle);
+  if (first === -1) {
+    let hint = '';
+    if (haystack.includes('\r\n') && needle.includes('\n') && !needle.includes('\r\n')) {
+      hint = ' The stored source uses CRLF line endings; old_text must match them exactly.';
+    }
+    throw new PublicError(`old_text was not found in the page source. Nothing was saved. Matching is exact and case-sensitive against the stored source (get_page format "markdown" for Markdown pages, "raw" for HTML pages).${hint}`);
+  }
+  let count = 1;
+  for (let at = haystack.indexOf(needle, first + 1); at !== -1; at = haystack.indexOf(needle, at + 1)) count++;
+  if (count > 1) {
+    throw new PublicError(`old_text matches ${count} times in the page source. Nothing was saved. Include more surrounding text so it matches exactly once.`);
+  }
+  return first;
+}
+
 export interface BookStackConfig {
   baseUrl: string;
   tokenId: string;
@@ -785,6 +839,83 @@ export class BookStackClient {
     }
     const response = await this.client.put(`/pages/${id}`, data);
     return await this.enhancePageResponse(response.data);
+  }
+
+  /**
+   * Replace exactly one literal occurrence of oldText in a page's stored source.
+   *
+   * Reads /pages/{id} directly rather than through getPage(), which can substitute
+   * an HTML-to-Markdown export and paginates. Markdown pages are edited and saved as
+   * markdown; HTML-editor pages as their stored raw_html, never the rendered html.
+   * Only the source and an optional changelog are sent, so name, tags, template
+   * status and location are untouched.
+   *
+   * BookStack's API has no conditional update, so the page is read again just
+   * before saving and the save is refused if revision_count or updated_at moved.
+   * This narrows the window for a concurrent edit to be overwritten; it does not
+   * close it. Calls for the same page through this process are serialized.
+   */
+  async replaceInPage(id: number, data: {
+    old_text: string;
+    new_text: string;
+    changelog?: string;
+  }): Promise<any> {
+    if (!this.enableWrite) {
+      throw new PublicError('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
+    }
+    if (typeof data.old_text !== 'string' || data.old_text.length === 0) {
+      throw new PublicError('old_text must not be empty.');
+    }
+    if (typeof data.new_text !== 'string') {
+      throw new PublicError('new_text must be a string (use an empty string to delete old_text).');
+    }
+    return await withPageEditLock(`${this.baseUrl}#${id}`, async () => {
+      const page = (await this.client.get(`/pages/${id}`)).data;
+      const source = readEditableSource(page);
+      const index = findSingleOccurrence(source.content, data.old_text);
+      const base = {
+        id: page.id,
+        name: page.name,
+        format: source.field,
+        revision_count: page.revision_count,
+      };
+      if (data.old_text === data.new_text) {
+        return { ...base, replaced: false, updated_at: page.updated_at, url: await this.generatePageUrl(page) };
+      }
+      // String concatenation, not String.replace: '$&', '$1' and friends in
+      // new_text are literal text, not replacement patterns.
+      const updated = source.content.slice(0, index) + data.new_text + source.content.slice(index + data.old_text.length);
+      // PHP's empty('0') is true, so BookStack would store "0" as an empty page.
+      if (updated === '0') {
+        throw new PublicError('The edit would leave the page source as "0", which BookStack stores as an empty page. Refusing.');
+      }
+
+      const current = (await this.client.get(`/pages/${id}`)).data;
+      if (current.revision_count !== page.revision_count || current.updated_at !== page.updated_at) {
+        throw new PublicError(
+          'The page changed while the edit was being prepared (revision ' +
+          `${page.revision_count} -> ${current.revision_count}). Nothing was saved; read the page and retry.`
+        );
+      }
+
+      const body: Record<string, string> = { [source.field]: updated };
+      if (data.changelog) body.changelog = data.changelog;
+      const saved = (await this.client.put(`/pages/${id}`, body)).data;
+      const result: Record<string, unknown> = {
+        ...base,
+        replaced: true,
+        revision_count: saved.revision_count,
+        updated_at: saved.updated_at,
+        url: await this.generatePageUrl(saved),
+      };
+      // BookStack increments revision_count once per update. A larger jump means
+      // another save landed between the check above and this one.
+      if (typeof page.revision_count === 'number' && saved.revision_count !== page.revision_count + 1) {
+        result.warning = `revision_count moved from ${page.revision_count} to ${saved.revision_count}; ` +
+          'another edit may have been saved concurrently. Check the page revisions.';
+      }
+      return result;
+    });
   }
 
   async exportPage(id: number, format: 'html' | 'pdf' | 'markdown' | 'plaintext' | 'zip'): Promise<any> {

@@ -809,7 +809,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     writeTool(
       "update_page",
       {
-        description: "Update an existing page. Pass book_id (and optionally chapter_id) to move the page to a different location, or priority to reorder it.",
+        description: "Update an existing page. Pass book_id (and optionally chapter_id) to move the page to a different location, or priority to reorder it. To change one passage of a page, replace_in_page avoids resending the whole source.",
         inputSchema: {
           id: z.coerce.number().min(1),
           name: z.string().optional().describe("Optional: New page name"),
@@ -838,6 +838,29 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
         });
         return {
           content: [{ type: "text", text: JSON.stringify(page) }]
+        };
+      }
+    );
+
+    writeTool(
+      "replace_in_page",
+      {
+        description: "Edit part of a page without resending it: replaces the one exact occurrence of old_text in the page's stored source (its Markdown when the page has Markdown source, otherwise its stored HTML) and saves in the same format. Fails without saving if old_text matches zero or several times. Name, tags and location are unchanged.",
+        inputSchema: {
+          id: z.coerce.number().int().min(1),
+          old_text: z.string().min(1).describe("Literal text to find, exactly as stored (whitespace, line endings and case included). Must occur exactly once."),
+          new_text: z.string().describe("Literal replacement. Empty string deletes old_text."),
+          changelog: z.string().min(1).max(180).optional().describe("Optional: Revision changelog message (BookStack v26.09+; older servers ignore it)")
+        }
+      },
+      async (args) => {
+        const result = await client.replaceInPage(args.id, {
+          old_text: args.old_text,
+          new_text: args.new_text,
+          changelog: args.changelog
+        });
+        return {
+          content: [{ type: "text", text: JSON.stringify(result) }]
         };
       }
     );
