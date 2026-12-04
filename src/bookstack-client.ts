@@ -479,6 +479,29 @@ export class BookStackClient {
     };
   }
 
+  /**
+   * What create_page and update_page return by default: enough to confirm the
+   * save and find the page, without echoing its content. On large pages the echo
+   * cost as much as reading the page again, on every write.
+   */
+  private async pageWriteReceipt(page: any): Promise<any> {
+    return {
+      id: page.id,
+      name: page.name,
+      slug: page.slug,
+      book_id: page.book_id,
+      chapter_id: page.chapter_id,
+      priority: page.priority,
+      draft: page.draft,
+      editor: page.editor,
+      revision_count: page.revision_count,
+      updated_at: page.updated_at,
+      tags: page.tags,
+      word_count: countWords(page),
+      url: await this.generatePageUrl(page),
+    };
+  }
+
   private async enhanceChapterResponse(chapter: Chapter): Promise<any> {
     const url = await this.generateChapterUrl(chapter);
     return { ...chapter, url };
@@ -802,12 +825,14 @@ export class BookStackClient {
     chapter_id?: number;
     changelog?: string;
     tags?: Tag[];
-  }): Promise<any> {
+  }, options?: { includeContent?: boolean }): Promise<any> {
     if (!this.enableWrite) {
       throw new PublicError('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
     }
     const response = await this.client.post('/pages', data);
-    return await this.enhancePageResponse(response.data);
+    return options?.includeContent
+      ? await this.enhancePageResponse(response.data)
+      : await this.pageWriteReceipt(response.data);
   }
 
   async deleteBook(id: number): Promise<any> {
@@ -843,12 +868,14 @@ export class BookStackClient {
     priority?: number;
     changelog?: string;
     tags?: Tag[];
-  }): Promise<any> {
+  }, options?: { includeContent?: boolean }): Promise<any> {
     if (!this.enableWrite) {
       throw new PublicError('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
     }
     const response = await withPageEditLock(`${this.baseUrl}#${id}`, () => this.client.put(`/pages/${id}`, data));
-    return await this.enhancePageResponse(response.data);
+    return options?.includeContent
+      ? await this.enhancePageResponse(response.data)
+      : await this.pageWriteReceipt(response.data);
   }
 
   /**

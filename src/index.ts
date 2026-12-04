@@ -787,6 +787,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
             name: z.string(),
             value: z.string()
           }).strict()).optional().describe("Tags for the new page; use an empty value for a name-only tag"),
+          include_content: z.boolean().optional().describe("Optional: also return the saved page content. By default only a short receipt is returned (id, name, editor, revision_count, updated_at, tags, word_count, url)."),
           changelog: z.string().min(1).max(180).optional().describe("Optional: Revision changelog message shown in the page history (BookStack v26.09+; older servers ignore it)")
         }
       },
@@ -799,7 +800,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
           markdown: args.markdown,
           changelog: args.changelog,
           tags: args.tags
-        });
+        }, { includeContent: args.include_content });
         return {
           content: [{ type: "text", text: JSON.stringify(page) }]
         };
@@ -822,6 +823,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
             name: z.string(),
             value: z.string()
           }).strict()).optional().describe("Replace all page tags. Omit to preserve tags; [] removes all. Read get_page first and include any tags to keep. Use an empty value for a name-only tag. Can be updated without sending page content."),
+          include_content: z.boolean().optional().describe("Optional: also return the saved page content. By default only a short receipt is returned (id, name, editor, revision_count, updated_at, tags, word_count, url)."),
           changelog: z.string().min(1).max(180).optional().describe("Optional: Revision changelog message shown in the page history (BookStack v26.09+; older servers ignore it)")
         }
       },
@@ -835,7 +837,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
           priority: args.priority,
           changelog: args.changelog,
           tags: args.tags
-        });
+        }, { includeContent: args.include_content });
         return {
           content: [{ type: "text", text: JSON.stringify(page) }]
         };

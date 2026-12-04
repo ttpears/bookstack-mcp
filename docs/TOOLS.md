@@ -34,7 +34,7 @@ These 23 tools appear only when [write-mode requirements](CONFIGURATION.md#crede
 |---|---|
 | `create_book` / `update_book` / `delete_book` | Manage books; deletion goes to the recycle bin |
 | `create_chapter` / `update_chapter` / `delete_chapter` | Manage chapters, move via `book_id`, reorder via `priority` |
-| `create_page` / `update_page` / `delete_page` | Manage page source, location, tags, and revision summary |
+| `create_page` / `update_page` / `delete_page` | Manage page source, location, tags, and revision summary; writes return a short receipt (see below) |
 | `replace_in_page` | Replace one exact occurrence of text in a page's stored source, without resending the page |
 | `create_shelf` / `update_shelf` / `delete_shelf` | Manage shelf metadata and book membership |
 | `create_attachment` / `update_attachment` / `delete_attachment` | Create **link** attachments, update metadata, or delete; not binary file upload |
@@ -88,6 +88,8 @@ For example, update a Markdown page after reading its complete source:
 ```json
 {"id": 42, "markdown": "# Onboarding\n\nThe complete revised page content goes here.", "changelog": "Clarify the first-day checklist"}
 ```
+
+`create_page` and `update_page` return a short receipt rather than the saved page: `id`, `name`, `slug`, `book_id`, `chapter_id`, `priority`, `draft`, `editor`, `revision_count`, `updated_at`, `tags`, `word_count` and `url`. Echoing the page cost as much as reading it again on every save. Pass `include_content: true` to get the previous full response, with the same paging fields as `get_page`, for example to confirm how BookStack stored the source.
 
 `changelog` is optional, 1–180 characters, on both `create_page` and `update_page`. BookStack v26.09+ saves it in page history; older versions ignore it.
 
