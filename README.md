@@ -42,7 +42,7 @@ Add this entry to your client's MCP configuration, replacing the example values:
   "mcpServers": {
     "bookstack": {
       "command": "npx",
-      "args": ["-y", "bookstack-mcp@5.7.4"],
+      "args": ["-y", "bookstack-mcp@5.8.0"],
       "env": {
         "BOOKSTACK_BASE_URL": "https://wiki.example.com",
         "BOOKSTACK_TOKEN_ID": "your-token-id",
@@ -53,7 +53,7 @@ Add this entry to your client's MCP configuration, replacing the example values:
 }
 ```
 
-This configuration contains credentials: keep it private and outside version control. It pins the reviewed release `5.7.4`; update the exact version deliberately when upgrading. The repository's native plugin/extension launchers also pin a matching npm version.
+This configuration contains credentials: keep it private and outside version control. It pins the reviewed release `5.8.0`; update the exact version deliberately when upgrading. The repository's native plugin/extension launchers also pin a matching npm version.
 
 Restart the client, check that BookStack tools appear, and ask: **“List the books I can access, then find our onboarding guide and link to it.”** This verifies MCP connectivity and BookStack access. Starting `npx` without the required settings fails; starting it in a terminal with settings waits for MCP input rather than opening a web interface.
 
@@ -72,7 +72,7 @@ For development from a checkout, see [CONTRIBUTING.md](CONTRIBUTING.md). The ser
 | Export | `export_page`, `export_book`, `export_chapter` as HTML, Markdown, plaintext, PDF, or ZIP |
 | Maintain content | Optional create/update/delete tools, gallery image uploads, and recycle-bin operations |
 
-See the [complete tool reference and recipes](docs/TOOLS.md) for all 43 tool names, pagination, tags, image policies, and version requirements. MCP `tools/list` on your connected server is authoritative for argument schemas and enabled tools.
+See the [complete tool reference and recipes](docs/TOOLS.md) for all 44 tool names, pagination, tags, image policies, and version requirements. MCP `tools/list` on your connected server is authoritative for argument schemas and enabled tools.
 
 To enable writes in **non-OAuth** mode, set `BOOKSTACK_ENABLE_WRITE=true` and use a BookStack token with the corresponding permissions. In OAuth mode, writes instead require the configured Entra role and a separate write-token pair. Entra users normally share those BookStack service accounts; sign-in does not automatically give each user their own BookStack identity or private content boundary.
 

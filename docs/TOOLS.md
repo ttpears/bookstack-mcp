@@ -104,7 +104,7 @@ For example, update a Markdown page after reading its complete source:
 - The server reads the full source itself and saves it back in the same editor format. Only the source and `changelog` are sent, so name, tags and location are unchanged.
 - The response is compact: `id`, `name`, `format`, `revision_count`, `updated_at`, `url` and `replaced`.
 
-BookStack's API has no conditional update. The server reads the page again just before saving and refuses if `revision_count` or `updated_at` changed. Writes to the same page from this server (`replace_in_page`, `update_page` and `delete_page`) run one at a time, so they can't overwrite each other.
+BookStack's API has no conditional update. The server reads the page again just before saving and refuses if `revision_count` or `updated_at` changed. Writes to the same page from this server (`replace_in_page`, `update_page` and `delete_page`) run one at a time. A later full-content `update_page` can still replace an earlier edit; callers must avoid submitting stale page snapshots.
 
 The save is never resent as it was. If BookStack answers it with HTTP 429, nothing was saved, so the server waits for the `Retry-After` delay, reads the page again and recomputes the edit, up to three attempts in all; a save another client made during the wait is kept. A save that fails any other way (a timeout or a server error) may or may not have been applied, so it is reported rather than retried.
 
