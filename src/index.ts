@@ -845,11 +845,15 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     writeTool(
       "replace_in_page",
       {
-        description: "Edit part of a page without resending it: replaces the one exact occurrence of old_text in the page's stored source (its Markdown when the page has Markdown source, otherwise its stored HTML) and saves in the same format. Fails without saving if old_text matches zero or several times. Name, tags and location are unchanged.",
+        description: "Edit part of a page without resending it: replaces the one exact occurrence of old_text in the page's stored source (its Markdown when the page has Markdown source, otherwise its stored HTML) and saves in the same format. For several changes, pass edits instead: all are matched against the page as it is now and saved together in one revision, or none are. Fails without saving if any old_text matches zero or several times, or two edits overlap. Name, tags and location are unchanged. On HTML pages BookStack adds id attributes to new elements when it saves, so match text inside an element rather than its opening tag.",
         inputSchema: {
           id: z.coerce.number().int().min(1),
-          old_text: z.string().min(1).describe("Literal text to find, exactly as stored (whitespace, line endings and case included). Must occur exactly once."),
-          new_text: z.string().describe("Literal replacement. Empty string deletes old_text."),
+          old_text: z.string().min(1).optional().describe("Literal text to find, exactly as stored (whitespace, line endings and case included). Must occur exactly once. Use with new_text, or use edits."),
+          new_text: z.string().optional().describe("Literal replacement. Empty string deletes old_text."),
+          edits: z.array(z.object({
+            old_text: z.string().min(1),
+            new_text: z.string()
+          }).strict()).min(1).max(50).optional().describe("Several replacements applied together, instead of old_text/new_text. Each old_text must occur exactly once in the current source, and no two may overlap."),
           changelog: z.string().min(1).max(180).optional().describe("Optional: Revision changelog message (BookStack v26.09+; older servers ignore it)")
         }
       },
@@ -857,6 +861,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
         const result = await client.replaceInPage(args.id, {
           old_text: args.old_text,
           new_text: args.new_text,
+          edits: args.edits,
           changelog: args.changelog
         });
         return {
