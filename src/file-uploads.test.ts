@@ -60,7 +60,7 @@ before(async () => {
       ...process.env,
       MCP_TRANSPORT: 'http', MCP_HTTP_HOST: '127.0.0.1', MCP_HTTP_PORT: String(PORT), MCP_OAUTH_ENABLE: 'false',
       BOOKSTACK_BASE_URL: `http://127.0.0.1:${(api.address() as any).port}`,
-      BOOKSTACK_TOKEN_ID: 'server-id', BOOKSTACK_TOKEN_SECRET: 'server-secret', BOOKSTACK_ENABLE_WRITE: 'true',
+      BOOKSTACK_TOKEN_ID: 'server-id', BOOKSTACK_TOKEN_SECRET: 'example-server-secret', BOOKSTACK_ENABLE_WRITE: 'true',
       BOOKSTACK_ALLOW_REQUEST_CREDENTIALS: 'true',
       MCP_UPLOAD_BASE_URL: BASE, BOOKSTACK_UPLOAD_DIR: uploadDir, BOOKSTACK_UPLOAD_MAX_BYTES: '4096'
     }
@@ -140,7 +140,7 @@ test('a staged file is attached once, with its bytes intact', async () => {
     assert.equal(sent.length, 1);
     assert.deepEqual([sent[0].name, sent[0].uploaded_to, sent[0].fileName], ['notes.txt', '7', 'notes.txt']);
     assert.equal(sent[0].bytes.toString(), content);
-    assert.equal(sent[0].auth, 'Token server-id:server-secret');
+    assert.equal(sent[0].auth, 'Token server-id:example-server-secret');
     const again = await call(client, 'create_file_attachment', { uploaded_to: 7, upload_id: slot.upload_id });
     assert.equal(again.error, true);
     assert.match(again.text, /Upload slot not found/);
@@ -169,20 +169,20 @@ test('another writer session cannot attach the file', async () => {
 });
 
 test('changing the request credentials on the same session cannot attach the file', async () => {
-  let credentials = { 'X-Bookstack-Token-Id': 'alice', 'X-Bookstack-Token-Secret': 'alice-secret' };
+  let credentials = { 'X-Bookstack-Token-Id': 'alice', 'X-Bookstack-Token-Secret': 'example-alice-secret' };
   const client = await session(() => credentials);
   try {
     const slot = await stage(client, 'b.txt', 'alice only');
-    credentials = { 'X-Bookstack-Token-Id': 'mallory', 'X-Bookstack-Token-Secret': 'mallory-secret' };
+    credentials = { 'X-Bookstack-Token-Id': 'mallory', 'X-Bookstack-Token-Secret': 'example-mallory-secret' };
     const before = received.length;
     const refused = await call(client, 'create_file_attachment', { uploaded_to: 2, upload_id: slot.upload_id });
     assert.equal(refused.error, true);
     assert.match(refused.text, /Upload slot not found/);
     assert.equal(received.length, before);
-    credentials = { 'X-Bookstack-Token-Id': 'alice', 'X-Bookstack-Token-Secret': 'alice-secret' };
+    credentials = { 'X-Bookstack-Token-Id': 'alice', 'X-Bookstack-Token-Secret': 'example-alice-secret' };
     const attached = await call(client, 'create_file_attachment', { uploaded_to: 2, upload_id: slot.upload_id });
     assert.equal(attached.error, false, attached.text);
-    assert.equal(received.at(-1)!.auth, 'Token alice:alice-secret');
+    assert.equal(received.at(-1)!.auth, 'Token alice:example-alice-secret');
   } finally {
     await client.close();
   }
