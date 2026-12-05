@@ -73,6 +73,24 @@ Stdio permits local files and HTTP(S) sources for the trusted local client; thes
 
 Uploads accept PNG, JPEG, GIF, WebP, or SVG up to 50 MiB; BookStack may enforce a smaller limit. Source downloads do not receive the BookStack authorization header. See [image recipes](TOOLS.md#upload-a-gallery-image).
 
+## File upload slots
+
+Off by default. HTTP transport only, and only writer sessions get the `create_upload_slot` and `create_file_attachment` tools ([usage](TOOLS.md#attach-a-file)).
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `MCP_UPLOAD_BASE_URL` | Unset: uploads off | Public origin the uploading client can reach, e.g. `https://wiki.example.com`. Upload URLs are this plus `MCP_UPLOAD_PATH` |
+| `MCP_UPLOAD_PATH` | `/mcp-upload` | Path prefix of the upload route; must differ from `MCP_HTTP_PATH` |
+| `BOOKSTACK_UPLOAD_DIR` | `<os tmpdir>/bookstack-mcp-uploads` | Staging directory, created with mode 0700. Use one only this server writes to |
+| `BOOKSTACK_UPLOAD_MAX_BYTES` | `52428800` (50 MiB) | Largest accepted file. BookStack, PHP and any proxy must allow at least this much |
+| `BOOKSTACK_UPLOAD_TTL_SECONDS` | `900` | How long a slot lasts, upload and attach included |
+| `BOOKSTACK_UPLOAD_MAX_SLOTS` | `20` | Pending slots across all sessions; more get an error until some are used or expire |
+| `BOOKSTACK_UPLOAD_TIMEOUT_SECONDS` | `300` | Longest a single upload may take, capped by the slot's expiry |
+
+Slots are held in memory. At startup the server removes staged files named like slot files from `BOOKSTACK_UPLOAD_DIR`, since a restart leaves them without a slot; other files there are left alone. Expired slots are swept with their files, and an upload still arriving when its slot expires is aborted and removed.
+
+The upload route needs no MCP session headers, because Claude's code sandbox can't send them: the 256-bit slot id in the URL is the only credential, it works once and it expires. If a proxy sits in front, route `MCP_UPLOAD_PATH` to this server with a request body limit at least `BOOKSTACK_UPLOAD_MAX_BYTES`, allow only PUT, and don't log the full path. Logs written by this server show only the first characters of a slot id.
+
 ## Entra OAuth and Redis
 
 These settings apply to the HTTP OAuth broker. Configure the matching Entra application using the [deployment runbook](SETUP.md#public-connector-with-entra-oauth).
