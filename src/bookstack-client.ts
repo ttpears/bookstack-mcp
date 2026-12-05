@@ -2,7 +2,8 @@ import axios, { AxiosInstance, AxiosAdapter } from 'axios';
 import https from 'https';
 import { Semaphore } from './util/semaphore.js';
 import { countWords } from './util/word-count.js';
-import { rateLimitedAdapter } from './util/rate-limit.js';
+import { BookStackRateLimitError, rateLimitedAdapter } from './util/rate-limit.js';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { MAX_IMAGE_BYTES, readImageSource } from './image-source.js';
 import { PublicError, logSafeError, safeError } from './util/safe-errors.js';
 
@@ -26,9 +27,18 @@ function validateUserIdFilters(query: string): void {
   }
 }
 
-// replace_in_page edits for the same page through this process run one at a time,
-// so two calls in parallel cannot both pass the revision check and overwrite each
-// other. Other BookStack clients are not covered; see BookStackClient.replaceInPage.
+// Writes to one page through this process run one at a time: replace_in_page,
+// update_page and delete_page share this lock, so a replacement cannot read a page,
+// let another write from this server land, and then save over it. Other BookStack
+// clients are not covered; see BookStackClient.replaceInPage.
+const REPLACE_429_ATTEMPTS = 3;
+
+/** A replace_in_page save got HTTP 429, so BookStack did not apply it. */
+class SaveRateLimited extends Error {
+  constructor(readonly retryAfterMs: number) {
+    super('BookStack rate limited the save');
+  }
+}
 const pageEditLocks = new Map<string, Promise<unknown>>();
 
 async function withPageEditLock<T>(key: string, fn: () => Promise<T>): Promise<T> {
@@ -820,7 +830,7 @@ export class BookStackClient {
     if (!this.enableWrite) {
       throw new PublicError('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
     }
-    const response = await this.client.delete(`/pages/${id}`);
+    const response = await withPageEditLock(`${this.baseUrl}#${id}`, () => this.client.delete(`/pages/${id}`));
     return response.data;
   }
 
@@ -837,7 +847,7 @@ export class BookStackClient {
     if (!this.enableWrite) {
       throw new PublicError('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
     }
-    const response = await this.client.put(`/pages/${id}`, data);
+    const response = await withPageEditLock(`${this.baseUrl}#${id}`, () => this.client.put(`/pages/${id}`, data));
     return await this.enhancePageResponse(response.data);
   }
 
@@ -853,7 +863,14 @@ export class BookStackClient {
    * BookStack's API has no conditional update, so the page is read again just
    * before saving and the save is refused if revision_count or updated_at moved.
    * This narrows the window for a concurrent edit to be overwritten; it does not
-   * close it. Calls for the same page through this process are serialized.
+   * close it. Writes to the same page through this process (replace_in_page,
+   * update_page, delete_page) are serialized.
+   *
+   * The save is never resent as-is. A 429 on it means BookStack did not apply it,
+   * so the whole read, check and recompute sequence runs again after the server's
+   * Retry-After delay, at most REPLACE_429_ATTEMPTS times; an edit made by another
+   * client during the wait is read and kept. Any other failure of the save (a
+   * timeout, a 5xx) may or may not have been applied, so it is reported, not retried.
    */
   async replaceInPage(id: number, data: {
     old_text: string;
@@ -870,52 +887,82 @@ export class BookStackClient {
       throw new PublicError('new_text must be a string (use an empty string to delete old_text).');
     }
     return await withPageEditLock(`${this.baseUrl}#${id}`, async () => {
-      const page = (await this.client.get(`/pages/${id}`)).data;
-      const source = readEditableSource(page);
-      const index = findSingleOccurrence(source.content, data.old_text);
-      const base = {
-        id: page.id,
-        name: page.name,
-        format: source.field,
-        revision_count: page.revision_count,
-      };
-      if (data.old_text === data.new_text) {
-        return { ...base, replaced: false, updated_at: page.updated_at, url: await this.generatePageUrl(page) };
+      for (let attempt = 1; ; attempt++) {
+        try {
+          return await this.replaceInPageOnce(id, data);
+        } catch (error) {
+          if (!(error instanceof SaveRateLimited)) throw error;
+          if (attempt >= REPLACE_429_ATTEMPTS) {
+            throw new PublicError(
+              `BookStack rate limited the save (HTTP 429) ${attempt} times. Nothing was saved; try again later.`
+            );
+          }
+          console.error(`replace_in_page: save rate limited (429); re-reading the page in ${error.retryAfterMs}ms (attempt ${attempt + 1}/${REPLACE_429_ATTEMPTS})`);
+          await sleep(error.retryAfterMs);
+        }
       }
-      // String concatenation, not String.replace: '$&', '$1' and friends in
-      // new_text are literal text, not replacement patterns.
-      const updated = source.content.slice(0, index) + data.new_text + source.content.slice(index + data.old_text.length);
-      // PHP's empty('0') is true, so BookStack would store "0" as an empty page.
-      if (updated === '0') {
-        throw new PublicError('The edit would leave the page source as "0", which BookStack stores as an empty page. Refusing.');
-      }
-
-      const current = (await this.client.get(`/pages/${id}`)).data;
-      if (current.revision_count !== page.revision_count || current.updated_at !== page.updated_at) {
-        throw new PublicError(
-          'The page changed while the edit was being prepared (revision ' +
-          `${page.revision_count} -> ${current.revision_count}). Nothing was saved; read the page and retry.`
-        );
-      }
-
-      const body: Record<string, string> = { [source.field]: updated };
-      if (data.changelog) body.changelog = data.changelog;
-      const saved = (await this.client.put(`/pages/${id}`, body)).data;
-      const result: Record<string, unknown> = {
-        ...base,
-        replaced: true,
-        revision_count: saved.revision_count,
-        updated_at: saved.updated_at,
-        url: await this.generatePageUrl(saved),
-      };
-      // BookStack increments revision_count once per update. A larger jump means
-      // another save landed between the check above and this one.
-      if (typeof page.revision_count === 'number' && saved.revision_count !== page.revision_count + 1) {
-        result.warning = `revision_count moved from ${page.revision_count} to ${saved.revision_count}; ` +
-          'another edit may have been saved concurrently. Check the page revisions.';
-      }
-      return result;
     });
+  }
+
+  /** One read, check, recompute and save. Throws SaveRateLimited if the save got a 429. */
+  private async replaceInPageOnce(id: number, data: {
+    old_text: string;
+    new_text: string;
+    changelog?: string;
+  }): Promise<any> {
+    const page = (await this.client.get(`/pages/${id}`)).data;
+    const source = readEditableSource(page);
+    const index = findSingleOccurrence(source.content, data.old_text);
+    const base = {
+      id: page.id,
+      name: page.name,
+      format: source.field,
+      revision_count: page.revision_count,
+    };
+    if (data.old_text === data.new_text) {
+      return { ...base, replaced: false, updated_at: page.updated_at, url: await this.generatePageUrl(page) };
+    }
+    // String concatenation, not String.replace: '$&', '$1' and friends in
+    // new_text are literal text, not replacement patterns.
+    const updated = source.content.slice(0, index) + data.new_text + source.content.slice(index + data.old_text.length);
+    // PHP's empty('0') is true, so BookStack would store "0" as an empty page.
+    if (updated === '0') {
+      throw new PublicError('The edit would leave the page source as "0", which BookStack stores as an empty page. Refusing.');
+    }
+
+    const current = (await this.client.get(`/pages/${id}`)).data;
+    if (current.revision_count !== page.revision_count || current.updated_at !== page.updated_at) {
+      throw new PublicError(
+        'The page changed while the edit was being prepared (revision ' +
+        `${page.revision_count} -> ${current.revision_count}). Nothing was saved; read the page and retry.`
+      );
+    }
+
+    const body: Record<string, string> = { [source.field]: updated };
+    if (data.changelog) body.changelog = data.changelog;
+    let saved: any;
+    try {
+      // retryOn429: false so the adapter never resends this body after a delay in
+      // which the page may have changed; replaceInPage re-reads instead.
+      saved = (await this.client.put(`/pages/${id}`, body, { retryOn429: false })).data;
+    } catch (error) {
+      if (error instanceof BookStackRateLimitError) throw new SaveRateLimited(error.retryAfterMs);
+      throw error;
+    }
+    const result: Record<string, unknown> = {
+      ...base,
+      replaced: true,
+      revision_count: saved.revision_count,
+      updated_at: saved.updated_at,
+      url: await this.generatePageUrl(saved),
+    };
+    // BookStack increments revision_count once per update. A larger jump means
+    // another save landed between the check above and this one.
+    if (typeof page.revision_count === 'number' && saved.revision_count !== page.revision_count + 1) {
+      result.warning = `revision_count moved from ${page.revision_count} to ${saved.revision_count}; ` +
+        'another edit may have been saved concurrently. Check the page revisions.';
+    }
+    return result;
   }
 
   async exportPage(id: number, format: 'html' | 'pdf' | 'markdown' | 'plaintext' | 'zip'): Promise<any> {

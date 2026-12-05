@@ -95,3 +95,16 @@ test('caller cancellation interrupts backoff instead of starting another attempt
   await assert.rejects(request, { name: 'AbortError' });
   assert.equal(attempts, 1);
 });
+
+test('retryOn429: false fails the first 429 at once instead of resending the request', async () => {
+  let attempts = 0;
+  const adapter = rateLimitedAdapter(async cfg => {
+    attempts++;
+    throw limited(cfg, '0.5');
+  }, new Semaphore(1), 10000);
+  const started = Date.now();
+  await assert.rejects(adapter({ ...config, retryOn429: false }), (error: unknown) =>
+    error instanceof BookStackRateLimitError && error.retryAfterMs === 500);
+  assert.equal(attempts, 1);
+  assert.ok(Date.now() - started < 400, 'no backoff before failing');
+});
