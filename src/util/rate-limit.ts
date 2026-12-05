@@ -3,6 +3,15 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { Semaphore } from './semaphore.js';
 import { PublicError } from './safe-errors.js';
 
+declare module 'axios' {
+  interface AxiosRequestConfig {
+    /** false: fail a 429 at once with BookStackRateLimitError instead of resending
+     * the same request after backoff. For writes whose body depends on a read made
+     * before the request, so the caller can read and recompute before retrying. */
+    retryOn429?: boolean;
+  }
+}
+
 const MAX_RETRIES = 5;
 const MAX_DELAY_MS = 30000;
 
@@ -56,7 +65,7 @@ export function rateLimitedAdapter(adapter: AxiosAdapter, limiter: Semaphore, bu
           if (!(error instanceof AxiosError) || error.response?.status !== 429) throw error;
           last429 = error;
           delay = retryDelay(error.response.headers?.['retry-after'], retry + 1);
-          if (retry >= MAX_RETRIES || delay >= deadline - Date.now()) {
+          if (config.retryOn429 === false || retry >= MAX_RETRIES || delay >= deadline - Date.now()) {
             throw new BookStackRateLimitError(delay);
           }
           console.error(`BookStack rate limited (429); retry ${retry + 1}/${MAX_RETRIES} in ${delay}ms`);

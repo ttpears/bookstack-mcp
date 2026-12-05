@@ -28,13 +28,14 @@ Most list tools default to `offset: 0`, `count: 50`, with count capped at 500 wh
 
 ## Write tools
 
-These 22 tools appear only when [write-mode requirements](CONFIGURATION.md#credentials-and-permissions) are met. Tool visibility is not a grant of BookStack permission.
+These 23 tools appear only when [write-mode requirements](CONFIGURATION.md#credentials-and-permissions) are met. Tool visibility is not a grant of BookStack permission.
 
 | Tool | Purpose / important behavior |
 |---|---|
 | `create_book` / `update_book` / `delete_book` | Manage books; deletion goes to the recycle bin |
 | `create_chapter` / `update_chapter` / `delete_chapter` | Manage chapters, move via `book_id`, reorder via `priority` |
 | `create_page` / `update_page` / `delete_page` | Manage page source, location, tags, and revision summary |
+| `replace_in_page` | Replace one exact occurrence of text in a page's stored source, without resending the page |
 | `create_shelf` / `update_shelf` / `delete_shelf` | Manage shelf metadata and book membership |
 | `create_attachment` / `update_attachment` / `delete_attachment` | Create **link** attachments, update metadata, or delete; not binary file upload |
 | `create_image` / `delete_image` | Upload gallery image bytes from a file/URL, or delete an image and thumbnails |
@@ -89,6 +90,25 @@ For example, update a Markdown page after reading its complete source:
 ```
 
 `changelog` is optional, 1–180 characters, on both `create_page` and `update_page`. BookStack v26.09+ saves it in page history; older versions ignore it.
+
+### Edit part of a page
+
+`replace_in_page` changes one passage without sending the whole page back, which matters on large pages:
+
+```json
+{"id": 42, "old_text": "Restart the service.", "new_text": "Restart the service, then check the health endpoint.", "changelog": "Add health check step"}
+```
+
+- `old_text` is literal and must occur exactly once in the stored source: the `markdown` format when the page holds Markdown source, otherwise `raw`. A page saved through the API as Markdown by an account that cannot change editors can report `editor: "wysiwyg"` while its source is still Markdown; `replace_in_page` edits the Markdown in that case, and the response's `format` says which source was edited. Whitespace, line endings and case must match. Zero or several matches fail and nothing is saved; add surrounding text to make the match unique.
+- `new_text` is literal (`$&` and `$1` are not special). An empty string deletes `old_text`. Identical `old_text` and `new_text` save nothing.
+- The server reads the full source itself and saves it back in the same editor format. Only the source and `changelog` are sent, so name, tags and location are unchanged.
+- The response is compact: `id`, `name`, `format`, `revision_count`, `updated_at`, `url` and `replaced`.
+
+BookStack's API has no conditional update. The server reads the page again just before saving and refuses if `revision_count` or `updated_at` changed. Writes to the same page from this server (`replace_in_page`, `update_page` and `delete_page`) run one at a time, so they can't overwrite each other.
+
+The save is never resent as it was. If BookStack answers it with HTTP 429, nothing was saved, so the server waits for the `Retry-After` delay, reads the page again and recomputes the edit, up to three attempts in all; a save another client made during the wait is kept. A save that fails any other way (a timeout or a server error) may or may not have been applied, so it is reported rather than retried.
+
+That narrows the window in which another client's save can be overwritten; it does not close it. A save by another BookStack client can still land between the final check and this server's save. If `revision_count` moved by more than one during the save, the response includes a `warning`; check the page's revisions.
 
 ### Update tags only
 
