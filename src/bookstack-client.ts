@@ -72,6 +72,62 @@ function readEditableSource(page: any): { field: 'markdown' | 'html'; content: s
   return { field: 'html', content: page.raw_html };
 }
 
+const MAX_EDITS = 50;
+
+export interface PageEdit {
+  old_text: string;
+  new_text: string;
+}
+
+/** One edit as old_text/new_text, or a list as edits; never both. */
+function normalizeEdits(data: { old_text?: string; new_text?: string; edits?: PageEdit[] }): PageEdit[] {
+  if (data.edits !== undefined) {
+    if (data.old_text !== undefined || data.new_text !== undefined) {
+      throw new PublicError('Pass either old_text and new_text, or edits, not both.');
+    }
+    if (!Array.isArray(data.edits) || data.edits.length === 0 || data.edits.length > MAX_EDITS) {
+      throw new PublicError(`edits must list 1 to ${MAX_EDITS} edits.`);
+    }
+    data.edits.forEach((edit, i) => validateEdit(edit, `edits[${i}].`));
+    return data.edits;
+  }
+  const edit = { old_text: data.old_text as string, new_text: data.new_text as string };
+  validateEdit(edit, '');
+  return [edit];
+}
+
+function validateEdit(edit: PageEdit, prefix: string): void {
+  if (typeof edit?.old_text !== 'string' || edit.old_text.length === 0) {
+    throw new PublicError(`${prefix}old_text must not be empty.`);
+  }
+  if (typeof edit.new_text !== 'string') {
+    throw new PublicError(`${prefix}new_text must be a string (use an empty string to delete old_text).`);
+  }
+}
+
+/** Positions of every edit in the original source; refuses missing, repeated or overlapping matches. */
+function locateEdits(source: string, edits: PageEdit[]): Array<PageEdit & { index: number; n: number }> {
+  const located = edits.map((edit, i) => {
+    try {
+      return { ...edit, index: findSingleOccurrence(source, edit.old_text), n: i + 1 };
+    } catch (error) {
+      if (edits.length > 1 && error instanceof PublicError) {
+        throw new PublicError(`Edit ${i + 1} of ${edits.length}: ${error.message}`);
+      }
+      throw error;
+    }
+  });
+  const ordered = [...located].sort((a, b) => a.index - b.index);
+  for (let i = 1; i < ordered.length; i++) {
+    const before = ordered[i - 1];
+    if (before.index + before.old_text.length > ordered[i].index) {
+      const [first, second] = [before.n, ordered[i].n].sort((a, b) => a - b);
+      throw new PublicError(`Edits ${first} and ${second} overlap in the page source. Nothing was saved; combine them into one edit.`);
+    }
+  }
+  return located;
+}
+
 /** Index of the only occurrence of needle, counting overlapping matches. */
 function findSingleOccurrence(haystack: string, needle: string): number {
   const first = haystack.indexOf(needle);
@@ -873,23 +929,19 @@ export class BookStackClient {
    * timeout, a 5xx) may or may not have been applied, so it is reported, not retried.
    */
   async replaceInPage(id: number, data: {
-    old_text: string;
-    new_text: string;
+    old_text?: string;
+    new_text?: string;
+    edits?: PageEdit[];
     changelog?: string;
   }): Promise<any> {
     if (!this.enableWrite) {
       throw new PublicError('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
     }
-    if (typeof data.old_text !== 'string' || data.old_text.length === 0) {
-      throw new PublicError('old_text must not be empty.');
-    }
-    if (typeof data.new_text !== 'string') {
-      throw new PublicError('new_text must be a string (use an empty string to delete old_text).');
-    }
+    const edits = normalizeEdits(data);
     return await withPageEditLock(`${this.baseUrl}#${id}`, async () => {
       for (let attempt = 1; ; attempt++) {
         try {
-          return await this.replaceInPageOnce(id, data);
+          return await this.replaceInPageOnce(id, edits, data.changelog, data.edits !== undefined);
         } catch (error) {
           if (!(error instanceof SaveRateLimited)) throw error;
           if (attempt >= REPLACE_429_ATTEMPTS) {
@@ -905,26 +957,31 @@ export class BookStackClient {
   }
 
   /** One read, check, recompute and save. Throws SaveRateLimited if the save got a 429. */
-  private async replaceInPageOnce(id: number, data: {
-    old_text: string;
-    new_text: string;
-    changelog?: string;
-  }): Promise<any> {
+  private async replaceInPageOnce(id: number, edits: PageEdit[], changelog: string | undefined, batch: boolean): Promise<any> {
     const page = (await this.client.get(`/pages/${id}`)).data;
     const source = readEditableSource(page);
-    const index = findSingleOccurrence(source.content, data.old_text);
+    // Every edit is located in the source as read, before any is applied, so one
+    // edit can't create or destroy another's match. All must match exactly once and
+    // none may overlap, or nothing is saved.
+    const located = locateEdits(source.content, edits);
+    const changes = located.filter(edit => edit.old_text !== edit.new_text);
     const base = {
       id: page.id,
       name: page.name,
       format: source.field,
       revision_count: page.revision_count,
+      ...(batch ? { edits: changes.length } : {}),
     };
-    if (data.old_text === data.new_text) {
+    if (changes.length === 0) {
       return { ...base, replaced: false, updated_at: page.updated_at, url: await this.generatePageUrl(page) };
     }
     // String concatenation, not String.replace: '$&', '$1' and friends in
-    // new_text are literal text, not replacement patterns.
-    const updated = source.content.slice(0, index) + data.new_text + source.content.slice(index + data.old_text.length);
+    // new_text are literal text, not replacement patterns. Applied from the end of
+    // the source backwards, so earlier positions stay valid.
+    let updated = source.content;
+    for (const edit of [...changes].sort((a, b) => b.index - a.index)) {
+      updated = updated.slice(0, edit.index) + edit.new_text + updated.slice(edit.index + edit.old_text.length);
+    }
     // PHP's empty('0') is true, so BookStack would store "0" as an empty page.
     if (updated === '0') {
       throw new PublicError('The edit would leave the page source as "0", which BookStack stores as an empty page. Refusing.');
@@ -939,7 +996,7 @@ export class BookStackClient {
     }
 
     const body: Record<string, string> = { [source.field]: updated };
-    if (data.changelog) body.changelog = data.changelog;
+    if (changelog) body.changelog = changelog;
     let saved: any;
     try {
       // retryOn429: false so the adapter never resends this body after a delay in
