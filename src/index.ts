@@ -322,7 +322,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
       description: "Get a page. Returns one format (default markdown); use offset/limit + content_next_offset to paginate large pages.",
       inputSchema: {
         id: z.coerce.number().min(1),
-        format: z.enum(["markdown", "html", "text", "raw"]).optional().describe("Which content format to return. Defaults to markdown. 'html' is the rendered page as readers see it (includes resolved, content filtering applied); 'raw' is the stored editor HTML. To edit a page, check its 'editor' field: for HTML (WYSIWYG) pages read 'raw' and send it back as update_page.html; for Markdown pages read 'markdown' and send it back as update_page.markdown, because saving html clears the stored Markdown source."),
+        format: z.enum(["markdown", "html", "text", "raw"]).optional().describe("Which content format to return. Defaults to markdown. 'html' is the rendered page as readers see it (includes resolved, content filtering applied); 'raw' is the stored editor HTML. 'text' is BookStack's plain-text export, starting with the page name. To edit a page, check its 'editor' field: for HTML (WYSIWYG) pages read 'raw' and send it back as update_page.html; for Markdown pages read 'markdown' and send it back as update_page.markdown, because saving html clears the stored Markdown source."),
         offset: z.coerce.number().min(0).optional().describe("Character offset into the content to start from (default 0)"),
         limit: z.coerce.number().min(1).max(200000).optional().describe("Max characters of content to return (default 50000)")
       }
@@ -785,7 +785,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     writeTool(
       "create_page",
       {
-        description: "Create a new page in BookStack",
+        description: "Create a new page in BookStack. Pass include_content: false for a short receipt (id, revision_count, url and similar) when you do not need the saved content returned.",
         inputSchema: {
           name: z.string().describe("Page name"),
           book_id: z.coerce.number().min(1).describe("Book ID where the page will be created"),
@@ -796,6 +796,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
             name: z.string(),
             value: z.string()
           }).strict()).optional().describe("Tags for the new page; use an empty value for a name-only tag"),
+          include_content: z.boolean().optional().describe("Defaults to true. Set false for a short receipt without the saved page content (id, name, editor, revision_count, updated_at, tags, word_count, url)."),
           changelog: z.string().min(1).max(180).optional().describe("Optional: Revision changelog message shown in the page history (BookStack v26.09+; older servers ignore it)")
         }
       },
@@ -808,7 +809,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
           markdown: args.markdown,
           changelog: args.changelog,
           tags: args.tags
-        });
+        }, { includeContent: args.include_content });
         return {
           content: [{ type: "text", text: JSON.stringify(page) }]
         };
@@ -818,7 +819,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     writeTool(
       "update_page",
       {
-        description: "Update an existing page. Pass book_id (and optionally chapter_id) to move the page to a different location, or priority to reorder it. To change one passage of a page, replace_in_page avoids resending the whole source.",
+        description: "Update an existing page. Pass book_id (and optionally chapter_id) to move the page to a different location, or priority to reorder it. To change one passage of a page, replace_in_page avoids resending the whole source. Pass include_content: false for a short receipt when you do not need the saved content returned.",
         inputSchema: {
           id: z.coerce.number().min(1),
           name: z.string().optional().describe("Optional: New page name"),
@@ -831,6 +832,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
             name: z.string(),
             value: z.string()
           }).strict()).optional().describe("Replace all page tags. Omit to preserve tags; [] removes all. Read get_page first and include any tags to keep. Use an empty value for a name-only tag. Can be updated without sending page content."),
+          include_content: z.boolean().optional().describe("Defaults to true. Set false for a short receipt without the saved page content (id, name, editor, revision_count, updated_at, tags, word_count, url)."),
           changelog: z.string().min(1).max(180).optional().describe("Optional: Revision changelog message shown in the page history (BookStack v26.09+; older servers ignore it)")
         }
       },
@@ -844,7 +846,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
           priority: args.priority,
           changelog: args.changelog,
           tags: args.tags
-        });
+        }, { includeContent: args.include_content });
         return {
           content: [{ type: "text", text: JSON.stringify(page) }]
         };
@@ -854,11 +856,15 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     writeTool(
       "replace_in_page",
       {
-        description: "Edit part of a page without resending it: replaces the one exact occurrence of old_text in the page's stored source (its Markdown when the page has Markdown source, otherwise its stored HTML) and saves in the same format. Fails without saving if old_text matches zero or several times. Name, tags and location are unchanged.",
+        description: "Edit part of a page without resending it: replaces the one exact occurrence of old_text in the page's stored source (its Markdown when the page has Markdown source, otherwise its stored HTML) and saves in the same format. For several changes, pass edits instead: all are matched against the page as it is now and saved together in one revision, or none are. Fails without saving if any old_text matches zero or several times, or two edits overlap. Name, tags and location are unchanged. On HTML pages BookStack adds id attributes to new elements when it saves, so match text inside an element rather than its opening tag.",
         inputSchema: {
           id: z.coerce.number().int().min(1),
-          old_text: z.string().min(1).describe("Literal text to find, exactly as stored (whitespace, line endings and case included). Must occur exactly once."),
-          new_text: z.string().describe("Literal replacement. Empty string deletes old_text."),
+          old_text: z.string().min(1).optional().describe("Literal text to find, exactly as stored (whitespace, line endings and case included). Must occur exactly once. Use with new_text, or use edits."),
+          new_text: z.string().optional().describe("Literal replacement. Empty string deletes old_text."),
+          edits: z.array(z.object({
+            old_text: z.string().min(1),
+            new_text: z.string()
+          }).strict()).min(1).max(50).optional().describe("Several replacements applied together, instead of old_text/new_text. Each old_text must occur exactly once in the current source, and no two may overlap."),
           changelog: z.string().min(1).max(180).optional().describe("Optional: Revision changelog message (BookStack v26.09+; older servers ignore it)")
         }
       },
@@ -866,6 +872,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
         const result = await client.replaceInPage(args.id, {
           old_text: args.old_text,
           new_text: args.new_text,
+          edits: args.edits,
           changelog: args.changelog
         });
         return {

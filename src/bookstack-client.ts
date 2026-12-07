@@ -1,7 +1,7 @@
 import axios, { AxiosInstance, AxiosAdapter } from 'axios';
 import https from 'https';
 import { Semaphore } from './util/semaphore.js';
-import { countWords } from './util/word-count.js';
+import { countWords, stripHtml } from './util/word-count.js';
 import { BookStackRateLimitError, rateLimitedAdapter } from './util/rate-limit.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { MAX_IMAGE_BYTES, readImageSource } from './image-source.js';
@@ -70,6 +70,62 @@ function readEditableSource(page: any): { field: 'markdown' | 'html'; content: s
     throw new PublicError('BookStack did not return the stored page HTML (raw_html), so the page cannot be edited safely in place. Use update_page instead.');
   }
   return { field: 'html', content: page.raw_html };
+}
+
+const MAX_EDITS = 50;
+
+export interface PageEdit {
+  old_text: string;
+  new_text: string;
+}
+
+/** One edit as old_text/new_text, or a list as edits; never both. */
+function normalizeEdits(data: { old_text?: string; new_text?: string; edits?: PageEdit[] }): PageEdit[] {
+  if (data.edits !== undefined) {
+    if (data.old_text !== undefined || data.new_text !== undefined) {
+      throw new PublicError('Pass either old_text and new_text, or edits, not both.');
+    }
+    if (!Array.isArray(data.edits) || data.edits.length === 0 || data.edits.length > MAX_EDITS) {
+      throw new PublicError(`edits must list 1 to ${MAX_EDITS} edits.`);
+    }
+    data.edits.forEach((edit, i) => validateEdit(edit, `edits[${i}].`));
+    return data.edits;
+  }
+  const edit = { old_text: data.old_text as string, new_text: data.new_text as string };
+  validateEdit(edit, '');
+  return [edit];
+}
+
+function validateEdit(edit: PageEdit, prefix: string): void {
+  if (typeof edit?.old_text !== 'string' || edit.old_text.length === 0) {
+    throw new PublicError(`${prefix}old_text must not be empty.`);
+  }
+  if (typeof edit.new_text !== 'string') {
+    throw new PublicError(`${prefix}new_text must be a string (use an empty string to delete old_text).`);
+  }
+}
+
+/** Positions of every edit in the original source; refuses missing, repeated or overlapping matches. */
+function locateEdits(source: string, edits: PageEdit[]): Array<PageEdit & { index: number; n: number }> {
+  const located = edits.map((edit, i) => {
+    try {
+      return { ...edit, index: findSingleOccurrence(source, edit.old_text), n: i + 1 };
+    } catch (error) {
+      if (edits.length > 1 && error instanceof PublicError) {
+        throw new PublicError(`Edit ${i + 1} of ${edits.length}: ${error.message}`);
+      }
+      throw error;
+    }
+  });
+  const ordered = [...located].sort((a, b) => a.index - b.index);
+  for (let i = 1; i < ordered.length; i++) {
+    const before = ordered[i - 1];
+    if (before.index + before.old_text.length > ordered[i].index) {
+      const [first, second] = [before.n, ordered[i].n].sort((a, b) => a - b);
+      throw new PublicError(`Edits ${first} and ${second} overlap in the page source. Nothing was saved; combine them into one edit.`);
+    }
+  }
+  return located;
 }
 
 /** Index of the only occurrence of needle, counting overlapping matches. */
@@ -479,6 +535,29 @@ export class BookStackClient {
     };
   }
 
+  /**
+   * What create_page and update_page return with include_content: false: enough to confirm the
+   * save and find the page, without echoing its content. On large pages the echo
+   * cost as much as reading the page again, on every write.
+   */
+  private async pageWriteReceipt(page: any): Promise<any> {
+    return {
+      id: page.id,
+      name: page.name,
+      slug: page.slug,
+      book_id: page.book_id,
+      chapter_id: page.chapter_id,
+      priority: page.priority,
+      draft: page.draft,
+      editor: page.editor,
+      revision_count: page.revision_count,
+      updated_at: page.updated_at,
+      tags: page.tags,
+      word_count: countWords(page),
+      url: await this.generatePageUrl(page),
+    };
+  }
+
   private async enhanceChapterResponse(chapter: Chapter): Promise<any> {
     const url = await this.generateChapterUrl(chapter);
     return { ...chapter, url };
@@ -686,6 +765,26 @@ export class BookStackClient {
       }
     }
 
+    // BookStack's page read never includes the plain-text body (Page hides `text`
+    // and forJsonDisplay only reveals html and markdown), so format "text" came
+    // back empty. Use BookStack's own plain-text export, which starts with the
+    // page name; if that fails, strip tags from the rendered HTML.
+    if (requestedFormat === 'text' && typeof pageData.text !== 'string') {
+      try {
+        const exportResponse = await this.client.get(`/pages/${id}/export/plaintext`, { responseType: 'text' });
+        if (typeof exportResponse.data === 'string') pageData.text = exportResponse.data;
+      } catch (error) {
+        logSafeError(`Plain-text export failed for page ${id}`, error);
+      }
+      if (typeof pageData.text !== 'string') {
+        const entities: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
+        pageData.text = stripHtml(pageData.html || '')
+          .replace(/&(?:amp|lt|gt|quot|#39);/g, entity => entities[entity])
+          .replace(/[ \t]+/g, ' ')
+          .trim();
+      }
+    }
+
     return await this.enhancePageResponse(pageData, options);
   }
 
@@ -802,12 +901,14 @@ export class BookStackClient {
     chapter_id?: number;
     changelog?: string;
     tags?: Tag[];
-  }): Promise<any> {
+  }, options?: { includeContent?: boolean }): Promise<any> {
     if (!this.enableWrite) {
       throw new PublicError('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
     }
     const response = await this.client.post('/pages', data);
-    return await this.enhancePageResponse(response.data);
+    return options?.includeContent !== false
+      ? await this.enhancePageResponse(response.data)
+      : await this.pageWriteReceipt(response.data);
   }
 
   async deleteBook(id: number): Promise<any> {
@@ -843,12 +944,14 @@ export class BookStackClient {
     priority?: number;
     changelog?: string;
     tags?: Tag[];
-  }): Promise<any> {
+  }, options?: { includeContent?: boolean }): Promise<any> {
     if (!this.enableWrite) {
       throw new PublicError('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
     }
     const response = await withPageEditLock(`${this.baseUrl}#${id}`, () => this.client.put(`/pages/${id}`, data));
-    return await this.enhancePageResponse(response.data);
+    return options?.includeContent !== false
+      ? await this.enhancePageResponse(response.data)
+      : await this.pageWriteReceipt(response.data);
   }
 
   /**
@@ -873,23 +976,19 @@ export class BookStackClient {
    * timeout, a 5xx) may or may not have been applied, so it is reported, not retried.
    */
   async replaceInPage(id: number, data: {
-    old_text: string;
-    new_text: string;
+    old_text?: string;
+    new_text?: string;
+    edits?: PageEdit[];
     changelog?: string;
   }): Promise<any> {
     if (!this.enableWrite) {
       throw new PublicError('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
     }
-    if (typeof data.old_text !== 'string' || data.old_text.length === 0) {
-      throw new PublicError('old_text must not be empty.');
-    }
-    if (typeof data.new_text !== 'string') {
-      throw new PublicError('new_text must be a string (use an empty string to delete old_text).');
-    }
+    const edits = normalizeEdits(data);
     return await withPageEditLock(`${this.baseUrl}#${id}`, async () => {
       for (let attempt = 1; ; attempt++) {
         try {
-          return await this.replaceInPageOnce(id, data);
+          return await this.replaceInPageOnce(id, edits, data.changelog, data.edits !== undefined);
         } catch (error) {
           if (!(error instanceof SaveRateLimited)) throw error;
           if (attempt >= REPLACE_429_ATTEMPTS) {
@@ -905,26 +1004,31 @@ export class BookStackClient {
   }
 
   /** One read, check, recompute and save. Throws SaveRateLimited if the save got a 429. */
-  private async replaceInPageOnce(id: number, data: {
-    old_text: string;
-    new_text: string;
-    changelog?: string;
-  }): Promise<any> {
+  private async replaceInPageOnce(id: number, edits: PageEdit[], changelog: string | undefined, batch: boolean): Promise<any> {
     const page = (await this.client.get(`/pages/${id}`)).data;
     const source = readEditableSource(page);
-    const index = findSingleOccurrence(source.content, data.old_text);
+    // Every edit is located in the source as read, before any is applied, so one
+    // edit can't create or destroy another's match. All must match exactly once and
+    // none may overlap, or nothing is saved.
+    const located = locateEdits(source.content, edits);
+    const changes = located.filter(edit => edit.old_text !== edit.new_text);
     const base = {
       id: page.id,
       name: page.name,
       format: source.field,
       revision_count: page.revision_count,
+      ...(batch ? { edits: changes.length } : {}),
     };
-    if (data.old_text === data.new_text) {
+    if (changes.length === 0) {
       return { ...base, replaced: false, updated_at: page.updated_at, url: await this.generatePageUrl(page) };
     }
     // String concatenation, not String.replace: '$&', '$1' and friends in
-    // new_text are literal text, not replacement patterns.
-    const updated = source.content.slice(0, index) + data.new_text + source.content.slice(index + data.old_text.length);
+    // new_text are literal text, not replacement patterns. Applied from the end of
+    // the source backwards, so earlier positions stay valid.
+    let updated = source.content;
+    for (const edit of [...changes].sort((a, b) => b.index - a.index)) {
+      updated = updated.slice(0, edit.index) + edit.new_text + updated.slice(edit.index + edit.old_text.length);
+    }
     // PHP's empty('0') is true, so BookStack would store "0" as an empty page.
     if (updated === '0') {
       throw new PublicError('The edit would leave the page source as "0", which BookStack stores as an empty page. Refusing.');
@@ -939,7 +1043,7 @@ export class BookStackClient {
     }
 
     const body: Record<string, string> = { [source.field]: updated };
-    if (data.changelog) body.changelog = data.changelog;
+    if (changelog) body.changelog = changelog;
     let saved: any;
     try {
       // retryOn429: false so the adapter never resends this body after a delay in
