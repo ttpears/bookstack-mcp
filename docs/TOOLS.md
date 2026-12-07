@@ -34,7 +34,7 @@ These 23 tools appear only when [write-mode requirements](CONFIGURATION.md#crede
 |---|---|
 | `create_book` / `update_book` / `delete_book` | Manage books; deletion goes to the recycle bin |
 | `create_chapter` / `update_chapter` / `delete_chapter` | Manage chapters, move via `book_id`, reorder via `priority` |
-| `create_page` / `update_page` / `delete_page` | Manage page source, location, tags, and revision summary |
+| `create_page` / `update_page` / `delete_page` | Manage page source, location, tags, and revision summary; create/update support optional short receipts (see below) |
 | `replace_in_page` | Replace one exact occurrence of text in a page's stored source, without resending the page |
 | `create_shelf` / `update_shelf` / `delete_shelf` | Manage shelf metadata and book membership |
 | `create_attachment` / `update_attachment` / `delete_attachment` | Create **link** attachments, update metadata, or delete; not binary file upload |
@@ -88,6 +88,8 @@ For example, update a Markdown page after reading its complete source:
 ```json
 {"id": 42, "markdown": "# Onboarding\n\nThe complete revised page content goes here.", "changelog": "Clarify the first-day checklist"}
 ```
+
+`create_page` and `update_page` return the saved page by default, with the same paging fields as `get_page`. Pass `include_content: false` to receive a short receipt instead: `id`, `name`, `slug`, `book_id`, `chapter_id`, `priority`, `draft`, `editor`, `revision_count`, `updated_at`, `tags`, `word_count` and `url`. This avoids echoing content you just sent. Omitting the option or passing `true` preserves the existing response, for example to confirm how BookStack stored the source.
 
 `changelog` is optional, 1–180 characters, on both `create_page` and `update_page`. BookStack v26.09+ saves it in page history; older versions ignore it.
 
