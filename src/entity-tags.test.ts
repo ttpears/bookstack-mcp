@@ -73,8 +73,7 @@ test('MCP book and page tag lifecycle preserves content and omitted tags', async
       assert.deepEqual(updated.tags, revised);
       assert.deepEqual(writes.at(-1), { method: 'PUT', path: `/api/${entity}s/1`, body: { tags: revised } });
       if (entity === 'page') {
-        // Page writes return a receipt; the source is checked where it is stored.
-        assert.equal('content' in updated, false);
+        assert.equal(updated.content, '# Original source');
         assert.equal(entities['/api/pages/1'].markdown, '# Original source');
         assert.equal(entities['/api/pages/1'].html, undefined);
       }

@@ -14,7 +14,7 @@ Help users find, understand, and maintain documentation within the permissions o
 Writes are optional and may be unavailable. Inspect the live tool schemas and the user's requested scope before changing content.
 
 - Read the page and check its `editor`. For WYSIWYG pages use `get_page` with `format: "raw"`, then `update_page.html`. For Markdown pages use `format: "markdown"`, then `update_page.markdown`. Saving HTML clears stored Markdown. To change one passage, use `replace_in_page` with text copied exactly from that source instead of resending the page.
-- `create_page` and `update_page` return a short receipt (`id`, `revision_count`, `updated_at`, `url`, `tags`), not the saved page. Use it to confirm the save instead of re-reading the page. Pass `include_content: true` only when you need to see how BookStack stored the source, for example after converting formats.
+- Pass `include_content: false` to `create_page` and `update_page` for a short receipt (`id`, `revision_count`, `updated_at`, `url`, `tags`) when you only need to confirm the save. Omit the option or pass `true` when you need the saved content, for example after converting formats.
 - Fetch all content chunks before replacing source. Preserve existing content outside the requested edit, and check for concurrent changes.
 - Omit `tags` to preserve them. Supplying tags replaces the entire list; include every tag to keep. `[]` removes all tags, and an empty tag value means a name-only tag.
 - Use clear headings and descriptive titles. Revision `changelog` text is optional and supported by BookStack v26.09+.

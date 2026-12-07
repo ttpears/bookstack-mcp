@@ -5,13 +5,12 @@ import { fileURLToPath } from 'node:url';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 
-// create_page and update_page used to echo the whole saved page, so every write
-// cost as much as a read. They now return a short receipt unless include_content
-// is set, and include_content never reaches BookStack.
+// Existing callers retain the saved page response. include_content: false opts
+// into a short receipt, and the option never reaches BookStack.
 const BIG = '# Ledger\n\n' + '| row | value |\n'.repeat(5000);
 const RECEIPT_KEYS = ['book_id', 'chapter_id', 'draft', 'editor', 'id', 'name', 'priority', 'revision_count', 'slug', 'tags', 'updated_at', 'url', 'word_count'];
 
-test('page writes return a compact receipt unless include_content is set', async () => {
+test('page writes preserve content by default and support opt-in compact receipts', async () => {
   const writes: { method: string; body: any }[] = [];
   let page: Record<string, any> = {};
   const api = createServer(async (req, res) => {
@@ -62,27 +61,32 @@ test('page writes return a compact receipt unless include_content is set', async
       assert.equal((tools.find(tool => tool.name === name)?.inputSchema.properties as any)?.include_content?.type, 'boolean', name);
     }
 
-    const created = await call('create_page', { name: 'Ledger', book_id: 2, markdown: BIG, changelog: 'Start ledger' });
+    const created = await call('create_page', { name: 'Ledger', book_id: 2, markdown: BIG, changelog: 'Start ledger', include_content: false });
     assert.deepEqual(Object.keys(created.json).sort(), RECEIPT_KEYS);
     assert.equal(created.json.revision_count, 1);
     assert.equal(created.json.url, `http://127.0.0.1:${port}/books/book/page/ledger`);
     assert.ok(created.text.length < 600, `receipt is ${created.text.length} chars for a ${BIG.length}-char page`);
     assert.ok(created.json.word_count > 0);
 
-    const updated = await call('update_page', { id: 1, markdown: BIG + 'tail\n' });
+    const updated = await call('update_page', { id: 1, markdown: BIG + 'tail\n', include_content: false });
     assert.deepEqual(Object.keys(updated.json).sort(), RECEIPT_KEYS);
     assert.equal(updated.json.revision_count, 2);
     assert.deepEqual(updated.json.tags, [{ name: 'type', value: 'ledger', order: 0 }]);
     assert.ok(updated.text.length < 600);
 
-    // Opt in: the previous full response, with paging fields.
-    const full = await call('update_page', { id: 1, markdown: BIG, include_content: true });
+    // Omitting the option preserves the previous full response, with paging fields.
+    const full = await call('update_page', { id: 1, markdown: BIG });
     assert.equal(full.json.content_format, 'markdown');
     assert.equal(full.json.content_total_chars, BIG.length);
     assert.equal(full.json.content, BIG.slice(0, 50000));
     assert.equal(full.json.content_truncated, true);
-    const fullCreate = await call('create_page', { name: 'Small', book_id: 2, markdown: 'tiny', include_content: true });
+    const fullCreate = await call('create_page', { name: 'Small', book_id: 2, markdown: 'tiny' });
     assert.equal(fullCreate.json.content, 'tiny');
+
+    for (const name of ['create_page', 'update_page']) {
+      const explicit = await call(name, { id: 1, name: 'Small', book_id: 2, markdown: 'explicit', include_content: true });
+      assert.equal(explicit.json.content, 'explicit');
+    }
 
     // include_content is a server option, never part of the BookStack request.
     for (const write of writes) assert.equal('include_content' in write.body, false);

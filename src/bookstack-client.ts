@@ -480,7 +480,7 @@ export class BookStackClient {
   }
 
   /**
-   * What create_page and update_page return by default: enough to confirm the
+   * What create_page and update_page return with include_content: false: enough to confirm the
    * save and find the page, without echoing its content. On large pages the echo
    * cost as much as reading the page again, on every write.
    */
@@ -830,7 +830,7 @@ export class BookStackClient {
       throw new PublicError('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
     }
     const response = await this.client.post('/pages', data);
-    return options?.includeContent
+    return options?.includeContent !== false
       ? await this.enhancePageResponse(response.data)
       : await this.pageWriteReceipt(response.data);
   }
@@ -873,7 +873,7 @@ export class BookStackClient {
       throw new PublicError('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
     }
     const response = await withPageEditLock(`${this.baseUrl}#${id}`, () => this.client.put(`/pages/${id}`, data));
-    return options?.includeContent
+    return options?.includeContent !== false
       ? await this.enhancePageResponse(response.data)
       : await this.pageWriteReceipt(response.data);
   }
