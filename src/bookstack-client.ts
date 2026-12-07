@@ -1352,6 +1352,35 @@ export class BookStackClient {
     };
   }
 
+  /**
+   * Upload a file attachment (multipart). The POST is never resent automatically:
+   * a 429 is reported to the caller instead, which keeps the upload slot and can
+   * try again, so a retry can never create a second copy of the attachment.
+   */
+  async createFileAttachment(data: {
+    uploaded_to: number;
+    name: string;
+    file: { bytes: Buffer; fileName: string };
+  }): Promise<any> {
+    if (!this.enableWrite) {
+      throw new PublicError('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
+    }
+    const form = new FormData();
+    form.set('name', data.name);
+    form.set('uploaded_to', String(data.uploaded_to));
+    form.set('file', new Blob([new Uint8Array(data.file.bytes)]), data.file.fileName);
+    const response = await this.client.post('/attachments', form, {
+      headers: { 'Content-Type': undefined },
+      maxBodyLength: data.file.bytes.length + 1024 * 1024,
+      retryOn429: false
+    });
+    const attachment = response.data;
+    return {
+      ...attachment,
+      download_url: `${this.baseUrl}/attachments/${attachment.id}`
+    };
+  }
+
   async updateAttachment(id: number, data: {
     name?: string;
     link?: string;

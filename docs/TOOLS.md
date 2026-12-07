@@ -28,7 +28,7 @@ Most list tools default to `offset: 0`, `count: 50`, with count capped at 500 wh
 
 ## Write tools
 
-These 23 tools appear only when [write-mode requirements](CONFIGURATION.md#credentials-and-permissions) are met. Tool visibility is not a grant of BookStack permission.
+These 23 tools appear only when [write-mode requirements](CONFIGURATION.md#credentials-and-permissions) are met. Two more, the upload tools in the table, also need [upload slots](CONFIGURATION.md#file-upload-slots) turned on. Tool visibility is not a grant of BookStack permission.
 
 | Tool | Purpose / important behavior |
 |---|---|
@@ -37,8 +37,9 @@ These 23 tools appear only when [write-mode requirements](CONFIGURATION.md#crede
 | `create_page` / `update_page` / `delete_page` | Manage page source, location, tags, and revision summary; create/update support optional short receipts (see below) |
 | `replace_in_page` | Replace one exact occurrence of text in a page's stored source, without resending the page |
 | `create_shelf` / `update_shelf` / `delete_shelf` | Manage shelf metadata and book membership |
-| `create_attachment` / `update_attachment` / `delete_attachment` | Create **link** attachments, update metadata, or delete; not binary file upload |
+| `create_attachment` / `update_attachment` / `delete_attachment` | Create **link** attachments, update metadata, or delete; file uploads use `create_file_attachment` |
 | `create_image` / `delete_image` | Upload gallery image bytes from a file/URL, or delete an image and thumbnails |
+| `create_upload_slot` / `create_file_attachment` | HTTP only, opt-in: get a one-time URL to send a file to, then attach it to a page ([details](#attach-a-file)) |
 | `create_comment` / `update_comment` / `delete_comment` | Comment HTML, threaded replies, archive/unarchive (v25.11+) |
 | `restore_deleted` / `permanently_delete` | Use a recycle-bin `deletion_id`; administrative permissions required |
 
@@ -171,8 +172,22 @@ HTTP URL sources require `BOOKSTACK_IMAGE_ALLOWED_HOSTS=images.example.com` (inc
 
 - **Export:** pass `{"id": 42, "format": "pdf"}` to `export_page`, or use `html`, `markdown`, `plaintext`, or `zip`. Text formats return content; PDF/ZIP return BookStack web download URLs, which may require a separate browser login. A URL is not a downloaded local file.
 - **Link attachment:** `create_attachment` takes `name`, `uploaded_to`, and `link`. File attachments already in BookStack can be listed/read, but this create tool adds URLs rather than uploading file bytes.
+- **File attachment:** see [Attach a file](#attach-a-file).
 - **Comment:** `create_comment` takes `page_id` and `html`; use `parent_id` to reply. `update_comment` can change `html` or set `archived` to `true`/`false`. These endpoints require BookStack v25.11+.
 - **Recovery:** get the **deletion ID** from `get_recycle_bin`, then call `restore_deleted` with `{"deletion_id": 123}`. This is not the original page/book/chapter ID. `permanently_delete` uses the same deletion ID and is irreversible. Do not assume attachments, images, or comments have the same recovery path as pages.
+
+## Attach a file
+
+For clients that can't send file bytes in a tool call, such as Claude with its code sandbox, an HTTP server can offer upload slots ([configuration](CONFIGURATION.md#file-upload-slots)):
+
+1. `create_upload_slot` with `file_name` returns `upload_id` and a one-time `upload_url`.
+2. Send the raw bytes to it: `curl -sS --fail -T report.pdf '<upload_url>'`. The response gives the byte count and SHA-256.
+3. `create_file_attachment` with `uploaded_to` (a page ID) and `upload_id`, and optionally `name`, attaches it.
+
+- The URL takes one PUT of raw bytes. A multipart form gets 415, a second PUT 409, and a file over the limit 413. A refused, interrupted or timed-out upload discards the slot; create another.
+- Only the MCP session that created the slot, acting with the same BookStack credentials, can attach the file, and only once. Another session, a changed per-request credential, an expired slot and an unknown id all get the same "not found" answer.
+- If BookStack refuses the attachment (any 4xx, 429 included), nothing was created and the slot can be used again until it expires. If the request times out or BookStack returns a 5xx, it may have been created, so the slot is discarded and the error says to check the page's attachments before uploading again. Attachments are never retried automatically.
+- The upload URL is the only credential on the PUT, because the sandbox sends the file without the MCP session's headers. It expires with the slot and works once.
 
 ## Resources and prompts
 
