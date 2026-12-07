@@ -95,6 +95,8 @@ export class UploadStore {
   private readonly slots = new Map<string, Slot>();
   private readonly sweeper: NodeJS.Timeout;
   private ready: Promise<void> | undefined;
+  private closed = false;
+  private readonly operations = new Set<Promise<unknown>>();
 
   constructor(readonly options: UploadStoreOptions) {
     const interval = options.sweepIntervalMs ?? Math.min(30_000, Math.max(250, options.ttlMs / 2));
@@ -127,6 +129,7 @@ export class UploadStore {
   }
 
   async create(owner: UploadOwner, fileName: string): Promise<{ id: string; expiresAt: Date }> {
+    this.ensureOpen();
     // Reserve capacity before any await, so concurrent calls can't exceed maxSlots.
     if (this.slots.size >= this.options.maxSlots) {
       throw new UploadError(429, `Too many pending upload slots (limit ${this.options.maxSlots}). Use or let some expire first.`);
@@ -136,6 +139,7 @@ export class UploadStore {
     this.slots.set(id, { owner, fileName: sanitizeFileName(fileName), state: 'empty', expiresAt });
     try {
       await this.init();
+      this.ensureOpen();
     } catch (error) {
       this.slots.delete(id);
       throw error;
@@ -145,6 +149,11 @@ export class UploadStore {
 
   /** Streams a PUT body into the slot. Any failure discards the slot and its file. */
   async receive(id: string, req: IncomingMessage): Promise<{ size: number; sha256: string }> {
+    this.ensureOpen();
+    return this.track(this.receiveFile(id, req));
+  }
+
+  private async receiveFile(id: string, req: IncomingMessage): Promise<{ size: number; sha256: string }> {
     const slot = SLOT_ID.test(id) ? this.slots.get(id) : undefined;
     if (!slot || this.expired(slot)) {
       if (slot) this.discard(id);
@@ -200,6 +209,16 @@ export class UploadStore {
    * error says so. Nothing is retried here.
    */
   async finalize<T>(
+    id: string,
+    owner: UploadOwner,
+    use: (file: StagedFile) => Promise<T>,
+    isRejected: (error: unknown) => boolean
+  ): Promise<T> {
+    this.ensureOpen();
+    return this.track(this.finalizeFile(id, owner, use, isRejected));
+  }
+
+  private async finalizeFile<T>(
     id: string,
     owner: UploadOwner,
     use: (file: StagedFile) => Promise<T>,
@@ -267,11 +286,25 @@ export class UploadStore {
 
   /** Stops the sweeper and removes every staged file (for shutdown). */
   async dispose(): Promise<void> {
+    this.closed = true;
     clearInterval(this.sweeper);
     for (const slot of this.slots.values()) slot.abort?.abort(new UploadError(503, 'The server is shutting down.'));
+    // Wait for stream teardown and any already-issued BookStack request before
+    // deleting files. A closed store cannot start another operation meanwhile.
+    await Promise.allSettled([...this.operations, ...(this.ready ? [this.ready] : [])]);
     const ids = [...this.slots.keys()];
     this.slots.clear();
     await Promise.all(ids.flatMap(id => [rm(this.path(id, 'part'), { force: true }), rm(this.path(id, 'upload'), { force: true })]));
+  }
+
+  private ensureOpen(): void {
+    if (this.closed) throw new UploadError(503, 'The server is shutting down.');
+  }
+
+  private async track<T>(operation: Promise<T>): Promise<T> {
+    this.operations.add(operation);
+    try { return await operation; }
+    finally { this.operations.delete(operation); }
   }
 
   private discard(id: string): void {

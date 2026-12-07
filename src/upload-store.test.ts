@@ -130,6 +130,23 @@ test('an upload that stalls past its deadline is aborted and cleaned up', async 
   });
 });
 
+test('shutdown waits for active uploads to close and rejects new slots', async () => {
+  await withStore({}, async (store, dir) => {
+    const { id } = await store.create(OWNER, 'f.txt');
+    const req = body();
+    const done = store.receive(id, req);
+    const rejected = assert.rejects(done, status(503));
+    req.write('partial');
+    await sleep(20);
+    await store.dispose();
+    await rejected;
+    assert.ok(req.destroyed);
+    assert.deepEqual(await readdir(dir), []);
+    assert.equal(store.pending, 0);
+    await assert.rejects(store.create(OWNER, 'late.txt'), status(503));
+  });
+});
+
 test('an upload still arriving when its slot expires is aborted', async () => {
   await withStore({ ttlMs: 150, uploadTimeoutMs: 60_000, sweepIntervalMs: 20 }, async (store, dir) => {
     const { id } = await store.create(OWNER, 'f.txt');
