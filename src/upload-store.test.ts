@@ -159,6 +159,32 @@ test('an upload still arriving when its slot expires is aborted', async () => {
   });
 });
 
+test('shutdown waits for an attachment already in progress before removing its file', async () => {
+  await withStore({}, async (store, dir) => {
+    const { id } = await store.create(OWNER, 'f.txt');
+    await upload(store, id, 'attachment');
+    let started!: () => void;
+    const inUse = new Promise<void>(resolve => { started = resolve; });
+    let finish!: () => void;
+    const release = new Promise<void>(resolve => { finish = resolve; });
+    const attaching = store.finalize(id, OWNER, async file => {
+      started();
+      await release;
+      return file.bytes.toString();
+    }, () => false);
+    await inUse;
+    let disposed = false;
+    const disposing = store.dispose().then(() => { disposed = true; });
+    await sleep(20);
+    assert.equal(disposed, false);
+    assert.equal((await readdir(dir)).length, 1);
+    finish();
+    assert.equal(await attaching, 'attachment');
+    await disposing;
+    assert.deepEqual(await readdir(dir), []);
+  });
+});
+
 test('expired slots are swept with their files, and a late upload or attach is refused', async () => {
   await withStore({ ttlMs: 150, sweepIntervalMs: 20 }, async (store, dir) => {
     const empty = await store.create(OWNER, 'a.txt');

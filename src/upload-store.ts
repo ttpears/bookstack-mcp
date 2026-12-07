@@ -292,6 +292,8 @@ export class UploadStore {
     // Wait for stream teardown and any already-issued BookStack request before
     // deleting files. A closed store cannot start another operation meanwhile.
     await Promise.allSettled([...this.operations, ...(this.ready ? [this.ready] : [])]);
+    // Finalization can enqueue file removal while the first group is draining.
+    while (this.operations.size) await Promise.allSettled([...this.operations]);
     const ids = [...this.slots.keys()];
     this.slots.clear();
     await Promise.all(ids.flatMap(id => [rm(this.path(id, 'part'), { force: true }), rm(this.path(id, 'upload'), { force: true })]));
@@ -309,7 +311,7 @@ export class UploadStore {
 
   private discard(id: string): void {
     this.slots.delete(id);
-    void rm(this.path(id, 'upload'), { force: true }).catch(() => undefined);
+    void this.track(rm(this.path(id, 'upload'), { force: true }).catch(() => undefined));
   }
 
   private expired(slot: Slot): boolean {
