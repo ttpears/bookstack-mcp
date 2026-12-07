@@ -1,7 +1,7 @@
 import axios, { AxiosInstance, AxiosAdapter } from 'axios';
 import https from 'https';
 import { Semaphore } from './util/semaphore.js';
-import { countWords } from './util/word-count.js';
+import { countWords, stripHtml } from './util/word-count.js';
 import { BookStackRateLimitError, rateLimitedAdapter } from './util/rate-limit.js';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { MAX_IMAGE_BYTES, readImageSource } from './image-source.js';
@@ -739,6 +739,26 @@ export class BookStackClient {
         }
       } catch (error) {
         logSafeError(`Markdown export fallback failed for page ${id}`, error);
+      }
+    }
+
+    // BookStack's page read never includes the plain-text body (Page hides `text`
+    // and forJsonDisplay only reveals html and markdown), so format "text" came
+    // back empty. Use BookStack's own plain-text export, which starts with the
+    // page name; if that fails, strip tags from the rendered HTML.
+    if (requestedFormat === 'text' && typeof pageData.text !== 'string') {
+      try {
+        const exportResponse = await this.client.get(`/pages/${id}/export/plaintext`, { responseType: 'text' });
+        if (typeof exportResponse.data === 'string') pageData.text = exportResponse.data;
+      } catch (error) {
+        logSafeError(`Plain-text export failed for page ${id}`, error);
+      }
+      if (typeof pageData.text !== 'string') {
+        const entities: Record<string, string> = { '&amp;': '&', '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'" };
+        pageData.text = stripHtml(pageData.html || '')
+          .replace(/&(?:amp|lt|gt|quot|#39);/g, entity => entities[entity])
+          .replace(/[ \t]+/g, ' ')
+          .trim();
       }
     }
 

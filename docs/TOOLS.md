@@ -70,7 +70,7 @@ Call `get_page`:
 
 The response has `content`, `content_format`, `content_total_chars`, `content_offset`, `content_returned_chars`, `content_truncated`, and `content_next_offset`. If `content_next_offset` is not `null`, use it for the next call with the same format. Repeat until `null`. Offsets use JavaScript string positions, not byte counts or model tokens; use the returned offset rather than estimating it.
 
-The default content limit is 50,000 characters, maximum 200,000. Supported formats are `markdown` (default), `html`, `text`, and `raw`. WYSIWYG pages use a Markdown export fallback when needed, requiring **Export Content** permission.
+The default content limit is 50,000 characters, maximum 200,000. Supported formats are `markdown` (default), `html`, `text`, and `raw`. WYSIWYG pages use a Markdown export fallback when needed, requiring **Export Content** permission. `text` comes from BookStack's plain-text export, which starts with the page name; it needs the same permission, and without it the server strips tags from the rendered HTML instead.
 
 ## Edit without losing source or tags
 
