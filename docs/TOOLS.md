@@ -70,7 +70,7 @@ Call `get_page`:
 
 The response has `content`, `content_format`, `content_total_chars`, `content_offset`, `content_returned_chars`, `content_truncated`, and `content_next_offset`. If `content_next_offset` is not `null`, use it for the next call with the same format. Repeat until `null`. Offsets use JavaScript string positions, not byte counts or model tokens; use the returned offset rather than estimating it.
 
-The default content limit is 50,000 characters, maximum 200,000. Supported formats are `markdown` (default), `html`, `text`, and `raw`. WYSIWYG pages use a Markdown export fallback when needed, requiring **Export Content** permission.
+The default content limit is 50,000 characters, maximum 200,000. Supported formats are `markdown` (default), `html`, `text`, and `raw`. WYSIWYG pages use a Markdown export fallback when needed, requiring **Export Content** permission. `text` comes from BookStack's plain-text export, which starts with the page name; it needs the same permission, and without it the server strips tags from the rendered HTML instead.
 
 ## Edit without losing source or tags
 
@@ -105,6 +105,21 @@ For example, update a Markdown page after reading its complete source:
 - `new_text` is literal (`$&` and `$1` are not special). An empty string deletes `old_text`. Identical `old_text` and `new_text` save nothing.
 - The server reads the full source itself and saves it back in the same editor format. Only the source and `changelog` are sent, so name, tags and location are unchanged.
 - The response is compact: `id`, `name`, `format`, `revision_count`, `updated_at`, `url` and `replaced`.
+
+For several changes to one page, pass `edits` instead of `old_text` and `new_text`:
+
+```json
+{"id": 42, "edits": [
+  {"old_text": "| 2026-01 | pending |", "new_text": "| 2026-01 | done |"},
+  {"old_text": "<!-- log end -->", "new_text": "| 2026-02 | pending |\n<!-- log end -->"}
+], "changelog": "Close January"}
+```
+
+- Up to 50 edits. Each `old_text` is matched against the page as it is now, before any edit is applied, so one edit can't create or remove another's match, and two edits can swap text.
+- All of them are saved in one revision, or none are. If any `old_text` is missing or repeated (the error names which edit), or two edits overlap, nothing is saved. Adjacent edits are fine.
+- The response adds `edits`, the number that changed something.
+
+**HTML pages and `id` attributes.** When BookStack saves HTML, it adds `id="bkmrk-..."` to new paragraphs, headings and other blocks. Text you've just inserted with an opening tag such as `<p>` won't match the same way on the next call. Match on text inside an element (`Restart the service.`) rather than on its tags, or read the page with `format: "raw"` before the next edit. Markdown pages aren't affected.
 
 BookStack's API has no conditional update. The server reads the page again just before saving and refuses if `revision_count` or `updated_at` changed. Writes to the same page from this server (`replace_in_page`, `update_page` and `delete_page`) run one at a time. A later full-content `update_page` can still replace an earlier edit; callers must avoid submitting stale page snapshots.
 
