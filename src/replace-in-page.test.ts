@@ -125,7 +125,9 @@ test('replace_in_page edits one exact occurrence and preserves everything else',
     await t.test('is registered with a literal, non-empty old_text', async () => {
       const tool = (await client.listTools()).tools.find(entry => entry.name === 'replace_in_page');
       assert.ok(tool);
-      assert.deepEqual([...(tool.inputSchema.required ?? [])].sort(), ['id', 'new_text', 'old_text']);
+      // old_text/new_text or edits: the choice is checked by the server, so only id is required.
+      assert.deepEqual([...(tool.inputSchema.required ?? [])].sort(), ['id']);
+      for (const key of ['old_text', 'new_text', 'edits']) assert.ok(key in (tool.inputSchema.properties as object), key);
       assert.equal(tool.annotations?.readOnlyHint, false);
     });
 
@@ -186,6 +188,8 @@ test('replace_in_page edits one exact occurrence and preserves everything else',
 
     await t.test('empty old_text is rejected', async () => {
       await fails({ id: 1, old_text: '', new_text: 'x' }, /old_text|too_small|at least/i);
+      await fails({ id: 1, old_text: 'First step.' }, /new_text must be a string/);
+      await fails({ id: 1 }, /old_text must not be empty/);
     });
 
     await t.test('empty new_text deletes the match', async () => {
