@@ -104,6 +104,21 @@ For example, update a Markdown page after reading its complete source:
 - The server reads the full source itself and saves it back in the same editor format. Only the source and `changelog` are sent, so name, tags and location are unchanged.
 - The response is compact: `id`, `name`, `format`, `revision_count`, `updated_at`, `url` and `replaced`.
 
+For several changes to one page, pass `edits` instead of `old_text` and `new_text`:
+
+```json
+{"id": 42, "edits": [
+  {"old_text": "| 2026-01 | pending |", "new_text": "| 2026-01 | done |"},
+  {"old_text": "<!-- log end -->", "new_text": "| 2026-02 | pending |\n<!-- log end -->"}
+], "changelog": "Close January"}
+```
+
+- Up to 50 edits. Each `old_text` is matched against the page as it is now, before any edit is applied, so one edit can't create or remove another's match, and two edits can swap text.
+- All of them are saved in one revision, or none are. If any `old_text` is missing or repeated (the error names which edit), or two edits overlap, nothing is saved. Adjacent edits are fine.
+- The response adds `edits`, the number that changed something.
+
+**HTML pages and `id` attributes.** When BookStack saves HTML, it adds `id="bkmrk-..."` to new paragraphs, headings and other blocks. Text you've just inserted with an opening tag such as `<p>` won't match the same way on the next call. Match on text inside an element (`Restart the service.`) rather than on its tags, or read the page with `format: "raw"` before the next edit. Markdown pages aren't affected.
+
 BookStack's API has no conditional update. The server reads the page again just before saving and refuses if `revision_count` or `updated_at` changed. Writes to the same page from this server (`replace_in_page`, `update_page` and `delete_page`) run one at a time. A later full-content `update_page` can still replace an earlier edit; callers must avoid submitting stale page snapshots.
 
 The save is never resent as it was. If BookStack answers it with HTTP 429, nothing was saved, so the server waits for the `Retry-After` delay, reads the page again and recomputes the edit, up to three attempts in all; a save another client made during the wait is kept. A save that fails any other way (a timeout or a server error) may or may not have been applied, so it is reported rather than retried.
