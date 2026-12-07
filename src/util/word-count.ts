@@ -3,7 +3,7 @@
 // from page.text alone reports 0 for pages that plainly have content (#10).
 // Fall back to whichever body the response actually carries.
 
-function stripHtml(html: string): string {
+export function stripHtml(html: string): string {
   return html
     .replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
     .replace(/<[^>]+>/g, ' ')
