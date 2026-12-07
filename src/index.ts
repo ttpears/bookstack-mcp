@@ -5,6 +5,7 @@ import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { tmpdir } from "node:os";
 import { McpServer, ResourceTemplate } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
@@ -21,12 +22,20 @@ import {
   OAuthConfig
 } from "./oauth/entra-proxy.js";
 import { SessionRegistry } from "./session-registry.js";
-import { parseRequestCredentials, requestScopedClient, withRequestCredentials } from "./request-credentials.js";
+import { effectiveIdentity, parseRequestCredentials, requestScopedClient, withRequestCredentials } from "./request-credentials.js";
+import { UploadError, UploadOwner, UploadStore, shortSlotId } from "./upload-store.js";
 import { PublicError, logSafeError, safeError, safeUrlOrigin } from "./util/safe-errors.js";
 import { HttpBodyError, readRequestBody } from "./util/http-body.js";
 
 // App-level config: the read-only credential is always present; the write credential and
 // OAuth proxy are optional. In OAuth mode the per-session credential is chosen by role.
+/** Opt-in file uploads for HTTP writer sessions (MCP_UPLOAD_BASE_URL). */
+interface UploadContext {
+  store: UploadStore;
+  /** Public URL prefix the sandbox PUTs files to, e.g. https://wiki.example.com/mcp-upload */
+  publicUrl: string;
+}
+
 interface AppConfig {
   read: BookStackConfig;
   write: BookStackConfig | null;
@@ -63,14 +72,14 @@ function getRequiredEnvVar(name: string): string {
   return value;
 }
 
-function buildServer(config: BookStackConfig): McpServer {
+function buildServer(config: BookStackConfig, uploads?: UploadContext): McpServer {
   const client = requestScopedClient(config);
   const server = new McpServer({
     name: "bookstack-mcp",
     version: PKG_VERSION
   });
 
-  registerTools(server, client, config);
+  registerTools(server, client, config, uploads);
   registerResources(server, client);
   registerPrompts(server);
   return server;
@@ -178,7 +187,7 @@ function registerResources(server: McpServer, client: BookStackClient): void {
   );
 }
 
-function registerTools(server: McpServer, client: BookStackClient, config: BookStackConfig): void {
+function registerTools(server: McpServer, client: BookStackClient, config: BookStackConfig, uploads?: UploadContext): void {
   const safeHandler = (handler: (...args: any[]) => any) => async (...args: any[]) => {
     try {
       return await handler(...args);
@@ -313,7 +322,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
       description: "Get a page. Returns one format (default markdown); use offset/limit + content_next_offset to paginate large pages.",
       inputSchema: {
         id: z.coerce.number().min(1),
-        format: z.enum(["markdown", "html", "text", "raw"]).optional().describe("Which content format to return. Defaults to markdown. 'html' is the rendered page as readers see it (includes resolved, content filtering applied); 'raw' is the stored editor HTML. To edit a page, check its 'editor' field: for HTML (WYSIWYG) pages read 'raw' and send it back as update_page.html; for Markdown pages read 'markdown' and send it back as update_page.markdown, because saving html clears the stored Markdown source."),
+        format: z.enum(["markdown", "html", "text", "raw"]).optional().describe("Which content format to return. Defaults to markdown. 'html' is the rendered page as readers see it (includes resolved, content filtering applied); 'raw' is the stored editor HTML. 'text' is BookStack's plain-text export, starting with the page name. To edit a page, check its 'editor' field: for HTML (WYSIWYG) pages read 'raw' and send it back as update_page.html; for Markdown pages read 'markdown' and send it back as update_page.markdown, because saving html clears the stored Markdown source."),
         offset: z.coerce.number().min(0).optional().describe("Character offset into the content to start from (default 0)"),
         limit: z.coerce.number().min(1).max(200000).optional().describe("Max characters of content to return (default 50000)")
       }
@@ -776,7 +785,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     writeTool(
       "create_page",
       {
-        description: "Create a new page in BookStack",
+        description: "Create a new page in BookStack. Pass include_content: false for a short receipt (id, revision_count, url and similar) when you do not need the saved content returned.",
         inputSchema: {
           name: z.string().describe("Page name"),
           book_id: z.coerce.number().min(1).describe("Book ID where the page will be created"),
@@ -787,6 +796,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
             name: z.string(),
             value: z.string()
           }).strict()).optional().describe("Tags for the new page; use an empty value for a name-only tag"),
+          include_content: z.boolean().optional().describe("Defaults to true. Set false for a short receipt without the saved page content (id, name, editor, revision_count, updated_at, tags, word_count, url)."),
           changelog: z.string().min(1).max(180).optional().describe("Optional: Revision changelog message shown in the page history (BookStack v26.09+; older servers ignore it)")
         }
       },
@@ -799,7 +809,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
           markdown: args.markdown,
           changelog: args.changelog,
           tags: args.tags
-        });
+        }, { includeContent: args.include_content });
         return {
           content: [{ type: "text", text: JSON.stringify(page) }]
         };
@@ -809,7 +819,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     writeTool(
       "update_page",
       {
-        description: "Update an existing page. Pass book_id (and optionally chapter_id) to move the page to a different location, or priority to reorder it. To change one passage of a page, replace_in_page avoids resending the whole source.",
+        description: "Update an existing page. Pass book_id (and optionally chapter_id) to move the page to a different location, or priority to reorder it. To change one passage of a page, replace_in_page avoids resending the whole source. Pass include_content: false for a short receipt when you do not need the saved content returned.",
         inputSchema: {
           id: z.coerce.number().min(1),
           name: z.string().optional().describe("Optional: New page name"),
@@ -822,6 +832,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
             name: z.string(),
             value: z.string()
           }).strict()).optional().describe("Replace all page tags. Omit to preserve tags; [] removes all. Read get_page first and include any tags to keep. Use an empty value for a name-only tag. Can be updated without sending page content."),
+          include_content: z.boolean().optional().describe("Defaults to true. Set false for a short receipt without the saved page content (id, name, editor, revision_count, updated_at, tags, word_count, url)."),
           changelog: z.string().min(1).max(180).optional().describe("Optional: Revision changelog message shown in the page history (BookStack v26.09+; older servers ignore it)")
         }
       },
@@ -835,7 +846,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
           priority: args.priority,
           changelog: args.changelog,
           tags: args.tags
-        });
+        }, { includeContent: args.include_content });
         return {
           content: [{ type: "text", text: JSON.stringify(page) }]
         };
@@ -845,11 +856,15 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     writeTool(
       "replace_in_page",
       {
-        description: "Edit part of a page without resending it: replaces the one exact occurrence of old_text in the page's stored source (its Markdown when the page has Markdown source, otherwise its stored HTML) and saves in the same format. Fails without saving if old_text matches zero or several times. Name, tags and location are unchanged.",
+        description: "Edit part of a page without resending it: replaces the one exact occurrence of old_text in the page's stored source (its Markdown when the page has Markdown source, otherwise its stored HTML) and saves in the same format. For several changes, pass edits instead: all are matched against the page as it is now and saved together in one revision, or none are. Fails without saving if any old_text matches zero or several times, or two edits overlap. Name, tags and location are unchanged. On HTML pages BookStack adds id attributes to new elements when it saves, so match text inside an element rather than its opening tag.",
         inputSchema: {
           id: z.coerce.number().int().min(1),
-          old_text: z.string().min(1).describe("Literal text to find, exactly as stored (whitespace, line endings and case included). Must occur exactly once."),
-          new_text: z.string().describe("Literal replacement. Empty string deletes old_text."),
+          old_text: z.string().min(1).optional().describe("Literal text to find, exactly as stored (whitespace, line endings and case included). Must occur exactly once. Use with new_text, or use edits."),
+          new_text: z.string().optional().describe("Literal replacement. Empty string deletes old_text."),
+          edits: z.array(z.object({
+            old_text: z.string().min(1),
+            new_text: z.string()
+          }).strict()).min(1).max(50).optional().describe("Several replacements applied together, instead of old_text/new_text. Each old_text must occur exactly once in the current source, and no two may overlap."),
           changelog: z.string().min(1).max(180).optional().describe("Optional: Revision changelog message (BookStack v26.09+; older servers ignore it)")
         }
       },
@@ -857,6 +872,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
         const result = await client.replaceInPage(args.id, {
           old_text: args.old_text,
           new_text: args.new_text,
+          edits: args.edits,
           changelog: args.changelog
         });
         return {
@@ -1137,8 +1153,84 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
         };
       }
     );
+
+    if (uploads) registerUploadTools(writeTool, client, config, uploads);
   }
 
+}
+
+/**
+ * create_upload_slot and create_file_attachment, registered only for writer sessions
+ * of an HTTP server with MCP_UPLOAD_BASE_URL set. A slot belongs to the MCP session
+ * that created it and to the BookStack credentials in effect at that moment, including
+ * a per-request override; attaching from another session or with other credentials
+ * is refused.
+ */
+function registerUploadTools(
+  writeTool: McpServer["registerTool"],
+  client: BookStackClient,
+  config: BookStackConfig,
+  uploads: UploadContext
+): void {
+  const ownerOf = (extra: { sessionId?: string }): UploadOwner => {
+    if (!extra?.sessionId) throw new PublicError("File uploads need an HTTP MCP session.");
+    return { sessionId: extra.sessionId, identity: effectiveIdentity(config) };
+  };
+  const { maxBytes, ttlMs } = uploads.store.options;
+
+  writeTool(
+    "create_upload_slot",
+    {
+      description: `Get a one-time URL for sending a file from your code sandbox, then attach it with create_file_attachment. PUT the raw bytes (curl -sS --fail -T file URL) within ${Math.round(ttlMs / 60000)} minutes. Max ${Math.floor(maxBytes / 1048576)} MiB. Only this session can attach it.`,
+      inputSchema: {
+        file_name: z.string().min(1).max(255).describe("File name with extension, e.g. network-diagram.pdf")
+      }
+    },
+    (async (args: { file_name: string }, extra: { sessionId?: string }) => {
+      const slot = await uploads.store.create(ownerOf(extra), args.file_name);
+      const uploadUrl = `${uploads.publicUrl}/${slot.id}`;
+      return {
+        content: [{ type: "text", text: JSON.stringify({
+          upload_id: slot.id,
+          upload_url: uploadUrl,
+          method: "PUT",
+          max_bytes: maxBytes,
+          expires_at: slot.expiresAt.toISOString(),
+          next: `curl -sS --fail -T '<local file>' '${uploadUrl}', then create_file_attachment with this upload_id.`
+        }) }]
+      };
+    }) as any
+  );
+
+  writeTool(
+    "create_file_attachment",
+    {
+      description: "Attach a file sent to an upload slot (see create_upload_slot) to a page. Each slot attaches once. If BookStack refuses the file, the slot stays usable until it expires.",
+      inputSchema: {
+        uploaded_to: z.coerce.number().int().min(1).describe("Page ID to attach the file to"),
+        upload_id: z.string().min(1).describe("From create_upload_slot, after the file was PUT to upload_url"),
+        name: z.string().min(1).max(255).optional().describe("Attachment name; defaults to the file name")
+      }
+    },
+    (async (args: { uploaded_to: number; upload_id: string; name?: string }, extra: { sessionId?: string }) => {
+      const attachment = await uploads.store.finalize(
+        args.upload_id,
+        ownerOf(extra),
+        file => client.createFileAttachment({
+          uploaded_to: args.uploaded_to,
+          name: args.name ?? file.fileName,
+          file
+        }),
+        // A 4xx (429 included) is BookStack refusing the request: nothing was created.
+        // No response, or a 5xx, may have created the attachment.
+        error => {
+          const status = (error as { status?: unknown })?.status;
+          return typeof status === "number" && status >= 400 && status < 500;
+        }
+      );
+      return { content: [{ type: "text", text: JSON.stringify(attachment) }] };
+    }) as any
+  );
 }
 
 async function startStdio(config: AppConfig): Promise<void> {
@@ -1191,6 +1283,8 @@ async function startHttp(config: AppConfig): Promise<void> {
     throw new PublicError('MCP_HTTP_MAX_BODY_BYTES must be a positive integer');
   }
 
+  const uploads = await loadUploads(config);
+
   const readJsonBody = async (req: IncomingMessage): Promise<unknown> => {
     const raw = await readRequestBody(req, { maxBytes: maxBodyBytes });
     if (!raw) return undefined;
@@ -1222,6 +1316,14 @@ async function startHttp(config: AppConfig): Promise<void> {
 
       const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
       const pathname = url.pathname;
+
+      // File uploads: the slot id in the path is the only credential, because Claude's
+      // code sandbox sends the file without the MCP session's headers. Attaching the
+      // file is a separate tool call, checked against the slot's owner.
+      if (uploads && pathname.startsWith(`${uploads.path}/`)) {
+        await handleUpload(req, res, uploads.context.store, pathname.slice(uploads.path.length + 1));
+        return;
+      }
 
       // Streamable HTTP endpoint (recommended)
       if (pathname === mcpPath) {
@@ -1310,7 +1412,7 @@ async function startHttp(config: AppConfig): Promise<void> {
               console.error(`[mcp] session ${shortSid(sid)} closed; live=${sessions.size()}`);
             }
           };
-          const server = buildServer(sessionConfig);
+          const server = buildServer(sessionConfig, uploads?.context);
           await server.connect(transport);
         } else {
           sendJson(res, 400, {
@@ -1370,6 +1472,10 @@ async function startHttp(config: AppConfig): Promise<void> {
     console.error(
       `  Session limits: idle TTL ${Math.round(sessions.idleTtlMs / 60000)}m, max concurrent ${sessions.maxSessions}`
     );
+    if (uploads) {
+      const { maxBytes, ttlMs, maxSlots } = uploads.context.store.options;
+      console.error(`  File upload slots: ${uploads.context.publicUrl}/ (max ${maxBytes} bytes, ${Math.round(ttlMs / 1000)}s, ${maxSlots} pending)`);
+    }
   });
 
   const shutdown = async () => {
@@ -1379,10 +1485,78 @@ async function startHttp(config: AppConfig): Promise<void> {
       sessions.delete(sid);
     }
     sessions.dispose();
+    await uploads?.context.store.dispose();
     httpServer.close(() => process.exit(0));
   };
   process.on("SIGINT", shutdown);
   process.on("SIGTERM", shutdown);
+}
+
+function positiveNumberEnv(name: string, fallback: number): number {
+  const raw = process.env[name];
+  if (raw === undefined || raw === '') return fallback;
+  const value = Number(raw);
+  if (!Number.isFinite(value) || value <= 0) throw new PublicError(`${name} must be a positive number`);
+  return value;
+}
+
+/** Upload slots are off unless MCP_UPLOAD_BASE_URL names the public origin the
+ * sandbox can reach, and only writer sessions get the tools. */
+async function loadUploads(config: AppConfig): Promise<{ context: UploadContext; path: string } | undefined> {
+  const base = process.env.MCP_UPLOAD_BASE_URL?.trim();
+  if (!base) return undefined;
+  if (!config.read.enableWrite && !config.write) {
+    console.error('MCP_UPLOAD_BASE_URL is set but no session can write; file upload slots stay off.');
+    return undefined;
+  }
+  let origin: URL;
+  try { origin = new URL(base); } catch { throw new PublicError('MCP_UPLOAD_BASE_URL must be an absolute http(s) URL'); }
+  if (origin.protocol !== 'https:' && origin.protocol !== 'http:') {
+    throw new PublicError('MCP_UPLOAD_BASE_URL must be an absolute http(s) URL');
+  }
+  const path = `/${(process.env.MCP_UPLOAD_PATH ?? '/mcp-upload').replace(/^\/+|\/+$/g, '')}`;
+  if (path === '/' || path === `/${(process.env.MCP_HTTP_PATH ?? '/mcp').replace(/^\/+|\/+$/g, '')}`) {
+    throw new PublicError('MCP_UPLOAD_PATH must be its own path, not / or the MCP endpoint');
+  }
+  const ttlMs = positiveNumberEnv('BOOKSTACK_UPLOAD_TTL_SECONDS', 900) * 1000;
+  const store = new UploadStore({
+    dir: process.env.BOOKSTACK_UPLOAD_DIR || join(tmpdir(), 'bookstack-mcp-uploads'),
+    maxBytes: Math.floor(positiveNumberEnv('BOOKSTACK_UPLOAD_MAX_BYTES', 50 * 1024 * 1024)),
+    ttlMs,
+    maxSlots: Math.floor(positiveNumberEnv('BOOKSTACK_UPLOAD_MAX_SLOTS', 20)),
+    uploadTimeoutMs: positiveNumberEnv('BOOKSTACK_UPLOAD_TIMEOUT_SECONDS', 300) * 1000
+  });
+  await store.init();
+  const publicUrl = `${origin.origin}${origin.pathname.replace(/\/+$/, '')}${path}`;
+  return { context: { store, publicUrl }, path };
+}
+
+async function handleUpload(req: IncomingMessage, res: ServerResponse, store: UploadStore, id: string): Promise<void> {
+  const reply = (status: number, body: unknown, headers: Record<string, string> = {}) => {
+    if (res.headersSent) return;
+    res.writeHead(status, { "Content-Type": "application/json", ...headers });
+    res.end(JSON.stringify(body));
+  };
+  if (req.method !== "PUT") {
+    req.resume();
+    reply(405, { error: "Send the file with PUT." }, { Allow: "PUT" });
+    return;
+  }
+  if (/^multipart\//i.test(req.headers["content-type"] ?? "")) {
+    req.resume();
+    reply(415, { error: "Send the raw file bytes (curl -T), not a multipart form." });
+    return;
+  }
+  try {
+    const result = await store.receive(id, req);
+    console.error(`[uploads] slot ${shortSlotId(id)} received ${result.size} bytes`);
+    reply(201, { upload_id: id, bytes: result.size, sha256: result.sha256 });
+  } catch (error) {
+    if (!(error instanceof UploadError)) throw error;
+    console.error(`[uploads] slot ${shortSlotId(id)} upload refused: HTTP ${error.httpStatus}`);
+    // The request body may be unread or half-read; don't reuse the connection.
+    reply(error.httpStatus, { error: error.message }, { Connection: "close" });
+  }
 }
 
 async function main() {

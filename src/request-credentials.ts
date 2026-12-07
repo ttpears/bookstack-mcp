@@ -1,4 +1,5 @@
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { createHash } from 'node:crypto';
 import { IncomingHttpHeaders } from 'node:http';
 import { BookStackClient, BookStackConfig } from './bookstack-client.js';
 
@@ -44,4 +45,14 @@ export function requestScopedClient(config: BookStackConfig): BookStackClient {
       return typeof value === 'function' ? value.bind(selected) : value;
     }
   });
+}
+
+/** A stable, non-reversible name for the BookStack credentials the current request
+ * acts with: the request's own override when one was sent, otherwise the session's
+ * configured token. Used to bind upload slots to the identity that created them. */
+export function effectiveIdentity(config: BookStackConfig): string {
+  const credentials = requests.getStore()?.credentials ?? config;
+  return createHash('sha256')
+    .update(`${config.baseUrl}\n${credentials.tokenId}\n${credentials.tokenSecret}`)
+    .digest('hex');
 }
