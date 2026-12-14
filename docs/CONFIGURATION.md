@@ -11,8 +11,8 @@ Boolean switches enable a feature when their value is `true` (case-insensitive).
 | Variable | Default | Meaning |
 |---|---|---|
 | `BOOKSTACK_BASE_URL` | Required | Base URL, e.g. `https://wiki.example.com`; include a deployment subpath if applicable |
-| `BOOKSTACK_TOKEN_ID` | Required | Native BookStack API token ID |
-| `BOOKSTACK_TOKEN_SECRET` | Required | Matching API token secret |
+| `BOOKSTACK_TOKEN_ID` | Required outside team mapping | Native BookStack API token ID |
+| `BOOKSTACK_TOKEN_SECRET` | Required outside team mapping | Matching API token secret |
 | `BOOKSTACK_ENABLE_WRITE` | `false` | Register write tools in non-OAuth mode; does not grant BookStack permissions |
 | `BOOKSTACK_INSECURE_SKIP_TLS_VERIFY` | `false` | Disable outgoing BookStack TLS verification; emits a warning. Prefer installing the issuing CA |
 | `BOOKSTACK_TIMEOUT_MS` | `30000` | Timeout for each outbound BookStack HTTP attempt |
@@ -55,6 +55,35 @@ HTTP sessions are held in memory. Restarting or expiring a session requires the 
 In OAuth mode `BOOKSTACK_ENABLE_WRITE` does not unlock writes. Keep the base account read-only in BookStack itself. Limit the write account's content access and operations too. Administrative tools can be visible yet fail with 403 if the account lacks permission.
 
 **Shared accounts are a content-access boundary.** Entra sign-in selects a service account; it does not map a user to a native BookStack account. Readers normally see the read account's content, and writers see the write account's content. BookStack records service-account activity rather than each Entra user's native identity. `{created_by:me}` means the effective BookStack account.
+
+### Entra team mapping
+
+Available in builds containing the team mapping feature (after 5.9.0). Leave `BOOKSTACK_TEAM_MAP_FILE` unset for the existing shared-account behavior. Setting it requires HTTP and Entra OAuth. Mount the file read-only and use an absolute path inside the server, for example `/etc/bookstack/teams.json`.
+
+Define **Users/Groups** app roles on the API registration. Assign them directly to users or, [with Entra P1 or P2](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-user-or-group-access-portal), to groups. Use the exact role **values** in the access token, not group names or IDs.
+
+```json
+[
+  {"team":"IT","role":"Wiki.IT.Read","access":"read"},
+  {"team":"IT","role":"Wiki.IT.Write","access":"write"},
+  {"team":"HR","role":"Wiki.HR.Read","access":"read"}
+]
+```
+
+Supply a separate, least-privileged BookStack service account for each row. Inject token pairs as environment secrets outside the file. For this example, set both `_TOKEN_ID` and `_TOKEN_SECRET` on each prefix below.
+
+| Prefix | Effective access |
+|---|---|
+| `BOOKSTACK_TEAM_IT_READ` | IT reader |
+| `BOOKSTACK_TEAM_IT_WRITE` | IT writer |
+| `BOOKSTACK_TEAM_HR_READ` | HR reader |
+
+Team names start with A-Z and use uppercase letters, digits and underscores. Use a nonempty array with unique roles, unique team/access pairs and distinct token IDs. Invalid files, missing credentials and `BOOKSTACK_ALLOW_REQUEST_CREDENTIALS=true` stop startup. Restart all replicas after changing assignments in the file or rotating tokens.
+
+- A delegated user must match exactly one team. Within that team a write role includes read access. Unrelated roles are ignored. Multiple teams, no match, app-only callers and either BookStack credential header receive 403.
+- Shared tokens, `OAUTH_WRITE_ROLE` and `BOOKSTACK_ENABLE_WRITE` have no effect here. There is no fallback. BookStack enforces content permissions and attributes actions to the selected service account. Individual user permissions still require personal credentials.
+- Every MCP request checks the presented token. A different team or access level invalidates the session and requires initialization again. Previously issued tokens can retain old roles until expiry. Revoke affected BookStack tokens for urgent access removal.
+- Before rollout, test two users on different teams with direct page IDs, search and resources. Check writer tools and verify that an unmapped account is denied. To roll back, restore shared credentials and assignments, unset the file variable and restart.
 
 ### Per-request HTTP credentials
 

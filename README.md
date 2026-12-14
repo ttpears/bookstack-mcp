@@ -74,7 +74,7 @@ For development from a checkout, see [CONTRIBUTING.md](CONTRIBUTING.md). The ser
 
 See the [complete tool reference and recipes](docs/TOOLS.md) for all 44 tool names, pagination, tags, image policies, and version requirements. MCP `tools/list` on your connected server is authoritative for argument schemas and enabled tools.
 
-To enable writes in **non-OAuth** mode, set `BOOKSTACK_ENABLE_WRITE=true` and use a BookStack token with the corresponding permissions. In OAuth mode, writes instead require the configured Entra role and a separate write-token pair. Entra users normally share those BookStack service accounts; sign-in does not automatically give each user their own BookStack identity or private content boundary.
+To enable writes in **non-OAuth** mode, set `BOOKSTACK_ENABLE_WRITE=true` and use a BookStack token with the corresponding permissions. In OAuth mode, writes instead require the configured Entra role and a separate write-token pair. For builds after 5.9.0, [opt-in team mapping](docs/CONFIGURATION.md#entra-team-mapping) can select separate accounts by Entra app role. Entra users normally share those BookStack service accounts; sign-in does not automatically give each user their own BookStack identity or private content boundary.
 
 ### Editing pages safely
 

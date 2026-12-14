@@ -1,9 +1,10 @@
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
-// Per-session auth binding (OAuth mode only): subject + resolved write status, fixed at init.
+// Per-session auth binding (OAuth mode only): subject, team and resolved write status, fixed at init.
 export interface SessionAuthBinding {
   sub?: string;
   isWriter: boolean;
+  team?: string;
 }
 
 // Production traffic shows SSE streams recycling roughly every 5 minutes as normal,
@@ -89,11 +90,16 @@ export class SessionRegistry {
     return this.sessionAuth[sessionId];
   }
 
+  /** A valid bearer lost its mapped access. Other subjects cannot revoke this session. */
+  revokeIfOwner(sessionId: string, sub: string): void {
+    if (sub && this.getAuth(sessionId)?.sub === sub) this.evict(sessionId);
+  }
+
   /** A session's tool set and upstream token must match every request's roles. */
   validateAuth(sessionId: string, current: SessionAuthBinding | null): 'ok' | 'forbidden' | 'permissions_changed' {
     const bound = this.getAuth(sessionId);
     if (!bound?.sub || !current?.sub || bound.sub !== current.sub) return 'forbidden';
-    if (bound.isWriter !== current.isWriter) {
+    if (bound.team !== current.team || bound.isWriter !== current.isWriter) {
       this.evict(sessionId);
       return 'permissions_changed';
     }
