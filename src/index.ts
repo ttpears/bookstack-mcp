@@ -1147,11 +1147,11 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
     writeTool(
       "create_comment",
       {
-        description: "Add a comment to a page. Pass parent_id to reply to an existing comment. Requires BookStack v25.11+.",
+        description: "Add a comment to a page. Pass the parent comment's local_id as parent_id to reply to it. Requires BookStack v25.11+.",
         inputSchema: {
           page_id: z.coerce.number().min(1).describe("Page ID to comment on"),
           html: z.string().describe("Comment HTML body"),
-          parent_id: z.coerce.number().optional().describe("Optional: parent comment ID for threaded replies"),
+          parent_id: z.coerce.number().optional().describe("Optional: the parent comment's local_id (not its id) for threaded replies"),
           content_ref: z.string().optional().describe("Optional: anchor/selection reference within the page")
         }
       },
