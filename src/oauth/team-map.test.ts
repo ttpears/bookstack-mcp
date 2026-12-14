@@ -184,6 +184,10 @@ test('personal HTTP sessions require a verified enrolled user and never fall bac
   const bobToken = await sign(['Writer'], 'b', { ...b, email: 'alice@example.org' });
   const sa = await init(writer);
   const sb = await init(bobToken);
+  // A different subject cannot use or evict Alice's session, even with her object ID.
+  assert.equal((await post(await sign(['Writer'], 'other', a), sa)).status, 403);
+  assert.equal((await post(await sign([], 'other'), sa)).status, 403);
+  assert.equal((await post(writer, sa)).status, 200);
   const page = async (token: string, session: string) => {
     const r = await post(token, session, 'tools/call', { name: 'get_page', arguments: { id: 1 } });
     return JSON.parse(r.result.content[0].text);
