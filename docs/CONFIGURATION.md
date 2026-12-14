@@ -60,6 +60,8 @@ In OAuth mode `BOOKSTACK_ENABLE_WRITE` does not unlock writes. Keep the base acc
 
 Available in builds containing the team mapping feature (after 5.9.0). Leave `BOOKSTACK_TEAM_MAP_FILE` unset for the existing shared-account behavior. Setting it requires HTTP and Entra OAuth. Mount the file read-only and use an absolute path inside the server, for example `/etc/bookstack/teams.json`.
 
+When the same app registration acts as both OAuth client and API, leave `OAUTH_SCOPES` unset. Team mapping requests `openid profile offline_access <client-id>/.default` using the bare client GUID. An explicit `api://<client-id>/.default` scope can trigger [AADSTS90009](https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes). The Application ID URI stays `api://<client-id>`. Explicit scopes and separate resource audiences still take precedence.
+
 Define **Users/Groups** app roles on the API registration. Assign them directly to users or, [with Entra P1 or P2](https://learn.microsoft.com/en-us/entra/identity/enterprise-apps/assign-user-or-group-access-portal), to groups. Use the exact role **values** in the access token, not group names or IDs.
 
 ```json
@@ -132,7 +134,7 @@ These settings apply to the HTTP OAuth broker. Configure the matching Entra appl
 | `OAUTH_CLIENT_ID` | Required with OAuth | Application/client ID |
 | `OAUTH_CLIENT_SECRET` | Required with OAuth | Client secret **value**, held server-side |
 | `OAUTH_AUDIENCE` | `api://<client-id>` | Resource audience |
-| `OAUTH_SCOPES` | `openid profile offline_access <audience>/.default` | Upstream sign-in scopes |
+| `OAUTH_SCOPES` | `openid profile offline_access <audience>/.default` | Upstream sign-in scopes. [Team mapping](#entra-team-mapping) uses the client GUID for its own API |
 | `OAUTH_WRITE_ROLE` | `Writer` | Entra app-role value granting write mode |
 | `OAUTH_SERVICE_ROLE` | Unset: app-only tokens refused | Entra app-role value an app-only (client-credentials) caller must carry; such callers are read-only |
 | `OAUTH_SERVICE_APP_IDS` | Unset: app-only tokens refused | Comma-separated client IDs allowed to call with app-only tokens; needs `OAUTH_SERVICE_ROLE` too |
