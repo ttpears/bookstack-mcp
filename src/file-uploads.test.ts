@@ -144,6 +144,10 @@ test('a staged file is attached once, with its bytes intact', async () => {
     const again = await call(client, 'create_file_attachment', { uploaded_to: 7, upload_id: slot.upload_id });
     assert.equal(again.error, true);
     assert.match(again.text, /Upload slot not found/);
+    // The slot is invalidated synchronously, but disk cleanup runs in the background.
+    for (let i = 0; i < 100 && (await readdir(uploadDir)).length; i++) {
+      await sleep(20);
+    }
     assert.deepEqual(await readdir(uploadDir), []);
   } finally {
     await client.close();
