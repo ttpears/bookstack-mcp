@@ -57,11 +57,12 @@ Session IDs, bearer tokens, and paired BookStack headers are sensitive. Do not c
 ## OAuth and authorization
 
 - **Wrong discovery origin:** set `MCP_SERVER_URL` to the external HTTPS origin and route the whole origin. `MCP_TRUST_PROXY` does not infer or repair it.
+- **Team access denied (403)** — Check that the user's Entra app roles match exactly one team in the [team map](CONFIGURATION.md#entra-team-mapping). Roles for different teams cause a denial. Read and write roles for the same team select write access. Remove both BookStack credential headers and refresh the token after changing role assignments.
 - **Personal account denied (403)** — Check the [enrollment file](CONFIGURATION.md#entra-personal-accounts) against the tenant ID and the user's object ID in that directory. Use a delegated sign-in, remove both BookStack credential headers and restart all replicas after changes. If reads work but writes are missing, check the enrollment's `access` and refresh the user's Entra writer role.
 - **Callback fails:** compare the exact public origin plus `/callback` with Entra's Web redirect URI. Confirm the client secret is its **value** and has not expired; check tenant assignment and consent.
 - **401 / audience mismatch:** verify tenant, resource audience, scopes, and v2 token configuration. The validator accepts the configured audience, client ID, or `api://<client-id>`. Inspect claims privately; do not paste tokens into public decoders or issues.
-- **403 on an existing session:** the token's subject does not own that session. Reconnect under the intended account rather than sharing session IDs.
-- **Writer has no write tools:** match `OAUTH_WRITE_ROLE`, configure both write-token values, and refresh/reconnect after assignment changes. Startup warns if the pair is missing. `BOOKSTACK_ENABLE_WRITE` is not the OAuth write switch.
+- **403 on an existing session** — Check the mapping rules above and confirm the signed-in user owns the session. Reconnect under the intended account.
+- **Shared-account writer has no write tools** — Match `OAUTH_WRITE_ROLE`, configure both write-token values, and refresh/reconnect after assignment changes. Startup warns if the pair is missing. `BOOKSTACK_ENABLE_WRITE` is not the OAuth write switch.
 - **Role changed but access looks unchanged:** claims in an issued token can remain valid until refresh/expiry. When the presented token's write-role state changes, the old session returns 404 and must reinitialize.
 - **Sign-in lost on restart:** use Redis for broker-state persistence if required. Live sessions still need reinitialization. With memory-only state, a stale client registration may require reconnecting/recreating the connector.
 

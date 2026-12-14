@@ -115,7 +115,9 @@ Both services must share a network where `bookstack-mcp` resolves. Restart Libre
 
 ### Per-user BookStack credentials
 
-This requires `BOOKSTACK_ALLOW_REQUEST_CREDENTIALS=true` on the HTTP server and a LibreChat version supporting `customUserVars`:
+If your server uses [personal mapping](CONFIGURATION.md#entra-personal-accounts) or [team mapping](CONFIGURATION.md#entra-team-mapping), sign in through Entra and omit both BookStack headers. The server selects the account. Ask your administrator to verify your enrollment or team role if access is denied.
+
+For client-managed credentials, the following example requires `BOOKSTACK_ALLOW_REQUEST_CREDENTIALS=true` on the HTTP server and a LibreChat version supporting `customUserVars`:
 
 ```yaml
 mcpServers:
