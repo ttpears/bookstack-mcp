@@ -21,6 +21,7 @@ import {
   sendUnauthorized,
   OAuthConfig
 } from "./oauth/entra-proxy.js";
+import { loadUserMap, resolveUser, UserMap } from "./oauth/user-map.js";
 import { loadTeamMap, resolveTeam, TeamMap } from "./oauth/team-map.js";
 import { SessionAuthBinding, SessionRegistry } from "./session-registry.js";
 import { effectiveIdentity, parseRequestCredentials, requestScopedClient, withRequestCredentials } from "./request-credentials.js";
@@ -38,6 +39,7 @@ interface UploadContext {
 interface AppConfig {
   common: Omit<BookStackConfig, "tokenId" | "tokenSecret" | "enableWrite">;
   teams?: TeamMap;
+  users?: UserMap;
   read: BookStackConfig | null;
   write: BookStackConfig | null;
   oauth: OAuthConfig | null;
@@ -1235,7 +1237,7 @@ function registerUploadTools(
 }
 
 async function startStdio(config: AppConfig): Promise<void> {
-  if (!config.read) throw new PublicError("Team mapping requires HTTP.");
+  if (!config.read) throw new PublicError("Account mapping requires HTTP.");
   const server = buildServer(config.read);
   const transport = new StdioServerTransport();
   await server.connect(transport);
@@ -1332,26 +1334,33 @@ async function startHttp(config: AppConfig): Promise<void> {
         // Enforce the bearer and resolve the caller's authorization when OAuth is enabled.
         const sessionId = req.headers["mcp-session-id"] as string | undefined;
         let auth: SessionAuthBinding | null = null;
-        let profile: ReturnType<typeof resolveTeam>;
+        let profile: ReturnType<typeof resolveTeam | typeof resolveUser>;
         if (config.oauth) {
           const result = await validateBearer(req, config.oauth);
           if (!result.ok || !result.sub) {
             sendUnauthorized(res, config.oauth);
             return;
           }
-          if (config.teams) {
-            profile = resolveTeam(config.teams, result.roles, result.service);
+          if (config.users || config.teams) {
+            profile = config.users
+              ? resolveUser(config.users, result)
+              : resolveTeam(config.teams!, result.roles, result.service);
             if (!profile) {
               // Evict a previously mapped session only for its authenticated owner.
               if (sessionId) sessions.revokeIfOwner(sessionId, result.sub);
-              sendJson(res, 403, { error: "No unique team assignment" });
+              const error = config.users ? "No personal account assigned" : "No unique team assignment";
+              sendJson(res, 403, { error });
               return;
             }
             if ("x-bookstack-token-id" in req.headers || "x-bookstack-token-secret" in req.headers) {
-              sendJson(res, 403, { error: "Credential overrides are disabled for team mapping" });
+              sendJson(res, 403, { error: "Credential overrides are disabled for account mapping" });
               return;
             }
-            auth = { sub: result.sub, team: profile.team, isWriter: profile.enableWrite };
+            auth = {
+              sub: result.sub,
+              isWriter: profile.enableWrite,
+              ...('principal' in profile ? { principal: profile.principal } : { team: profile.team }),
+            };
           } else {
             auth = { sub: result.sub, isWriter: !!result.isWriter };
           }
@@ -1524,8 +1533,9 @@ function positiveNumberEnv(name: string, fallback: number): number {
 async function loadUploads(config: AppConfig): Promise<{ context: UploadContext; path: string } | undefined> {
   const base = process.env.MCP_UPLOAD_BASE_URL?.trim();
   if (!base) return undefined;
-  const teamCanWrite = config.teams && [...config.teams.values()].some(p => p.enableWrite);
-  if (!config.read?.enableWrite && !config.write && !teamCanWrite) {
+  const profiles = config.users ?? config.teams;
+  const mappedCanWrite = profiles && [...profiles.values()].some(p => p.enableWrite);
+  if (!config.read?.enableWrite && !config.write && !mappedCanWrite) {
     console.error('MCP_UPLOAD_BASE_URL is set but no session can write; file upload slots stay off.');
     return undefined;
   }
@@ -1600,6 +1610,7 @@ async function main() {
     : undefined;
 
   const oauth = loadOAuthConfig(process.env);
+  const users = loadUserMap(process.env, isHttpTransport, oauth?.tenantId);
   const teams = loadTeamMap(process.env, isHttpTransport, !!oauth);
   // Initialize the OAuth broker-state store (Redis when REDIS_URL is set) before
   // the server handles any request, so DCR clients / pending flows / codes persist.
@@ -1620,7 +1631,7 @@ async function main() {
   };
 
   // In mapped mode there is deliberately no shared credential to fall back to.
-  const read = teams ? null : {
+  const read = (teams || users) ? null : {
     ...common,
     tokenId: getRequiredEnvVar('BOOKSTACK_TOKEN_ID'),
     tokenSecret: getRequiredEnvVar('BOOKSTACK_TOKEN_SECRET'),
@@ -1634,16 +1645,17 @@ async function main() {
     ? { ...read, tokenId: writeTokenId, tokenSecret: writeTokenSecret, enableWrite: true }
     : null;
 
-  const config: AppConfig = { common, teams, read, write, oauth };
+  const config: AppConfig = { common, teams, users, read, write, oauth };
 
   console.error('Initializing BookStack MCP Server...');
   console.error(`BookStack origin: ${safeUrlOrigin(baseUrl)}`);
   if (oauth) {
     console.error(`Auth: Entra OAuth proxy ENABLED (tenant ${oauth.tenantId})`);
     console.error(`  Public origin: ${safeUrlOrigin(oauth.serverUrl)}`);
-    if (teams) console.error(`  Team mapping enabled (${teams.size} profiles)`);
+    if (users) console.error(`  Personal mapping enabled (${users.size} accounts), write role: ${oauth.writeRole}`);
+    else if (teams) console.error(`  Team mapping enabled (${teams.size} profiles)`);
     else console.error(`  Write role: ${oauth.writeRole}`);
-    if (!teams && !write) {
+    if (!teams && !users && !write) {
       console.error('  WARNING: no BOOKSTACK_WRITE_TOKEN_ID/SECRET set — all sessions are read-only regardless of role.');
     }
   } else {
