@@ -24,8 +24,8 @@ Non-draft, same-repository PRs also publish amd64 preview images named `:branch-
 Before deploying:
 
 1. Install Docker with Compose and provide network access to BookStack.
-2. Create a dedicated **read-only** BookStack account/token with **Access System API**, appropriate view permissions, and **Export Content** for Markdown fallback. Keep the Token ID and Secret separately.
-3. If OAuth writers are needed, create a different write-capable account/token with limited scope. Do not give the base read account write permissions.
+2. Choose the [BookStack account model](CONFIGURATION.md#credentials-and-permissions). Each account needs **Access System API** and permission to view the intended content. Grant **Export Content** for Markdown fallback on WYSIWYG pages.
+3. For shared access, create a dedicated read-only token and a separate, limited writer account if using OAuth writes. For team or personal mapping, provision the mapped accounts instead. Keep the shared token variables unset in mapped deployments.
 4. Store credentials in a protected `.env` alongside Compose, or your platform's secret mechanism. Never commit the populated file. Compose reads `.env` for interpolation; the Node application does not automatically load it.
 
 ## Internal HTTP service
@@ -103,19 +103,16 @@ An administrator configures this once in the [Entra admin center](https://entra.
 2. Record **Application (client) ID** as `OAUTH_CLIENT_ID` and **Directory (tenant) ID** as `OAUTH_TENANT_ID`.
 3. Under **Certificates & secrets**, create a client secret. Copy its **Value**, not its secret ID, into `OAUTH_CLIENT_SECRET`. Track its expiry for rotation.
 4. Under **Expose an API**, set the Application ID URI (normally `api://<client-id>`) and create an enabled delegated scope such as `user_impersonation`. Set `OAUTH_AUDIENCE` if using a different URI. The default upstream request uses the resource's `/.default` scopes.
-5. Under **App roles**, create an enabled role with value `Writer`, allowed for **Users/Groups**. Match `OAUTH_WRITE_ROLE` if choosing another value. This role unlocks MCP write tools; the separate BookStack account determines actual API permissions.
+5. Under **App roles**, create roles for **Users/Groups**. For shared or personal access, use `Writer` for writers or set `OAUTH_WRITE_ROLE` to your chosen value. Personal writers also need a write enrollment. For teams, create the [team roles](CONFIGURATION.md#entra-team-mapping) instead.
 6. Configure the API to issue v2 access tokens (`api.requestedAccessTokenVersion: 2` in the current manifest schema; older portal schemas used `accessTokenAcceptedVersion`). Save and verify the resulting token audience against your application configuration.
 7. Review delegated `openid`, `profile`, and `offline_access` permissions and consent requirements for your tenant. Grant the necessary administrator consent.
-8. In **Enterprise applications**, enable **Assignment required** and assign only intended users/groups. Assign `Writer` only to writers. Assign readers an available non-write role; if the portal no longer offers default access after defining roles, create a `Reader` role and assign it. Any role other than the configured write-role value remains read-only to MCP.
+8. In **Enterprise applications**, enable **Assignment required** and assign only intended users or groups. For shared or personal access, assign the writer role only to writers. Create a `Reader` role for readers if default access is unavailable. For teams, assign roles for a single team per person. Check group memberships for overlapping assignments.
 
 Entra portal labels can vary. Validate with separate reader and writer accounts instead of treating a successful admin login as proof of correct assignments. Role changes become visible when the presented token's claims change; existing access tokens can retain old claims until refreshed or expired.
 
 ### Allow an app-only caller (optional)
 
-Entra issues an app-only (client-credentials) token for this server's audience
-to any application in the tenant that asks, with no user, no MFA and no role
-unless one was assigned. The server refuses app-only tokens unless both
-settings below are set, so automation is admitted only on purpose:
+This option applies only to shared accounts. Team and personal mapping require a signed-in user and reject app-only tokens. For shared-account automation, the server requires both an allowed application and a matching service role.
 
 1. Under **App roles**, create an enabled role such as `Service.Read`, allowed
    for **Applications**.
@@ -160,7 +157,7 @@ networks:
     external: true
 ```
 
-Leaving both write-token variables empty makes all sessions read-only, including users with `Writer`. `BOOKSTACK_ENABLE_WRITE=true` does not substitute for them in OAuth mode.
+In the shared-account example, leaving both write-token variables empty makes all sessions read-only, including users with `Writer`. `BOOKSTACK_ENABLE_WRITE=true` does not substitute for them in OAuth mode.
 
 Configure the proxy to:
 
@@ -186,7 +183,16 @@ curl -i -X POST https://mcp.example.com/mcp \
 
 Discovery must advertise the intended HTTPS origin. The unauthenticated MCP call must return **401** with a `WWW-Authenticate: Bearer` resource-metadata hint. A 200 liveness check alone proves neither OAuth nor BookStack authorization.
 
-Add `https://mcp.example.com/mcp` in Claude's custom connector settings (or another OAuth-capable MCP client). Sign in as a reader, list/read known allowed content, and confirm write tools are absent. If configured, sign in separately as a writer, edit disposable content, and verify it in BookStack. Confirm an unassigned Entra user cannot sign in. See [troubleshooting](TROUBLESHOOTING.md#oauth-and-authorization) for token/audience failures.
+Connect an [OAuth-capable client](CLIENTS.md#connect-to-an-existing-server) to `https://mcp.example.com/mcp`. Use separate sessions for each test identity. Pick disposable pages with known permissions and record their IDs before testing.
+
+| Test | Expected result |
+|---|---|
+| Reader lists books and opens an allowed page | The page is readable and `update_page` is absent. |
+| Two users with different mapped permissions search for a restricted page and request it directly by ID | Only the authorized account receives its content, even when the other user knows the ID. |
+| Writer edits a disposable page | BookStack shows the expected author in revision history. For personal mapping this is the individual. For shared or team mapping this is the configured writer account. |
+| Signed-in user has no matching enrollment or team role in mapped mode | The server rejects the request with 403. There is no shared-account fallback. |
+
+If Entra requires application assignment, also confirm an unassigned user cannot sign in. For failures, check [OAuth and authorization](TROUBLESHOOTING.md#oauth-and-authorization).
 
 ## Persistence, restarts, and scaling
 

@@ -4,6 +4,22 @@
 
 This is a task-oriented companion to MCP `tools/list`, which provides the exact schemas for your running version. Examples below are **tool argument objects**, not raw HTTP or JSON-RPC envelopes. Replace sample IDs with IDs returned by your wiki. Numeric parameters generally accept numbers or numeric strings.
 
+## First search
+
+Try this read-only request in your assistant. Substitute a topic you know is in your wiki.
+
+> Find the onboarding checklist in BookStack. Read the page, summarize the first three steps, and link to the source. If several teams have checklists, show me the book names before choosing one.
+
+To check the same workflow tool by tool, use the following sequence.
+
+| Step | Tool and example arguments | What to check |
+|---|---|---|
+| Check access | `get_books` with `{"count":5}` | Confirm you can see a familiar book. If needed, [page through the list](#find-and-read-documentation). |
+| Find a page | `search_pages` with `{"query":"onboarding","count":5}` | Pick the intended page ID from the results. A book ID identifies a different object. |
+| Read the source | `get_page` with `{"id":42}` | Replace `42` with that page ID. Follow [content pagination](#read-a-large-page) if truncated and use the returned URL for the citation. |
+
+If the search is empty, try a distinctive word from a visible title. For a permissions error, check the [effective BookStack account](CONFIGURATION.md#credentials-and-permissions) before changing roles.
+
 ## Read tools
 
 These 21 tools are registered in read-only mode. BookStack permissions can still deny individual calls.

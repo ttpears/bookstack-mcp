@@ -2,9 +2,27 @@
 
 [Documentation index](README.md) · [Configuration](CONFIGURATION.md) · [Troubleshooting](TROUBLESHOOTING.md)
 
-First create a BookStack API token with the permissions described in the [quick start](../README.md#1-create-a-bookstack-api-token). All local npm configurations need Node.js on the client's executable path. Choose a supported LTS release, preferably Node 24.
+## Connect to an existing server
 
-Local stdio starts one server process per client configuration. Remote Streamable HTTP connects to a separately deployed service. Adding a client entry alone does not deploy that service.
+If your administrator gave you an endpoint, use a client that supports Streamable HTTP. You can skip the local installation.
+
+1. Enter the supplied URL, including the path, for example `https://mcp.example.com/mcp`. See [remote Claude](#remote-claude-connector) or [LibreChat](#streamable-http).
+2. For an Entra connector, use a client that supports OAuth and sign in with the work account your administrator enrolled or assigned. For a private endpoint, connect through the required network or gateway.
+3. [Check your access](#verify-any-client). Supply BookStack headers only if your administrator explicitly enabled [client-managed credentials](#per-user-bookstack-credentials).
+
+## Run a local server
+
+Choose [Claude Desktop](#claude-desktop), [Claude Code](#claude-code), [Codex](#codex), [Cursor](#cursor), [Gemini CLI](#gemini-cli) or [LibreChat](#local-stdio). Each local stdio configuration launches a server process.
+
+[Create a BookStack token](../README.md#1-create-a-bookstack-api-token). For the desktop bundle, enter the values in its settings. For npm installations, put Node.js on the client's executable path and supply these values to the process that launches the server.
+
+| Variable | Value |
+|---|---|
+| `BOOKSTACK_BASE_URL` | Wiki root, including any subpath, such as `https://wiki.example.com/docs` |
+| `BOOKSTACK_TOKEN_ID` | Token ID shown by BookStack |
+| `BOOKSTACK_TOKEN_SECRET` | Secret from the same token |
+
+Use your client's private environment settings or a secret manager. A GUI app launched outside your terminal may not inherit shell variables. The server does not automatically load a `.env` file.
 
 ## Claude Desktop
 
@@ -142,7 +160,7 @@ Follow the [HTTPS/Entra runbook](SETUP.md#public-connector-with-entra-oauth), th
 
 ## Verify any client
 
-1. Check the client lists BookStack tools. Read-only mode has 21; writes add 22.
+1. Check the client lists BookStack tools. A reader should see `get_books` and `get_page`. A writer should also see `update_page`. See [tool availability](TOOLS.md#read-tools) for the complete list.
 2. Call `get_books` with `{"count": 5}` to verify the real API connection. An HTTP `/health` response alone does not do this.
 3. Search for a known visible page and read it with `get_page`; confirm the returned URL and content.
 4. If enabling writes, test on disposable content and read it back. Confirm a read-only account cannot change content.
