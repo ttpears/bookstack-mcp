@@ -1,4 +1,5 @@
 import test from 'node:test';
+import { randomUUID } from 'node:crypto';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,13 +16,14 @@ test('personal enrollment is explicit, tenant-bound and read-only by default', t
   const dir = mkdtempSync(join(tmpdir(), 'personal-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const path = join(dir, 'users.json');
+  const secret = randomUUID();
   const env = { BOOKSTACK_USER_MAP_FILE: path, BOOKSTACK_USER_ALICE_TOKEN_ID: 'id',
-    BOOKSTACK_USER_ALICE_TOKEN_SECRET: 'personal-secret' };
+    BOOKSTACK_USER_ALICE_TOKEN_SECRET: secret };
   const load = (extra = {}) => loadUserMap({ ...env, ...extra }, true, tenantId)!;
   const enroll = (rows: unknown[]) => writeFileSync(path, JSON.stringify(rows));
   assert.throws(() => load());
-  writeFileSync(path, 'broken personal-secret');
-  assert.throws(() => load(), e => !String(e).includes('personal-secret'));
+  writeFileSync(path, 'broken ' + secret);
+  assert.throws(() => load(), e => !String(e).includes(secret));
   enroll([user]);
   assert.throws(() => loadUserMap(env, false, tenantId));
   assert.throws(() => loadUserMap(env, true));
@@ -38,7 +40,7 @@ test('personal enrollment is explicit, tenant-bound and read-only by default', t
     [user, { ...user, objectId: tenantId }],
   ]) {
     enroll(invalid);
-    assert.throws(() => load({ BOOKSTACK_USER_B_TOKEN_ID: 'other', BOOKSTACK_USER_B_TOKEN_SECRET: 'other' }));
+    assert.throws(() => load({ BOOKSTACK_USER_B_TOKEN_ID: 'other', BOOKSTACK_USER_B_TOKEN_SECRET: randomUUID() }));
   }
   enroll([user]);
   const users = load();
