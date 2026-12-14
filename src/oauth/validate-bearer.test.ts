@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import type { IncomingMessage } from 'node:http';
 import { SignJWT, createLocalJWKSet, exportJWK, generateKeyPair } from 'jose';
-import { validateBearer, OAuthConfig } from './entra-proxy.js';
+import { loadOAuthConfig, validateBearer, OAuthConfig } from './entra-proxy.js';
 
 const ISSUER = 'https://identity.example/tenant/v2.0';
 const SERVICE_APP = 'service-app-id';
@@ -70,4 +70,16 @@ test('an empty scp counts as app-only', async () => {
   const { jwks, sign } = await keys();
   const r = await validateBearer(req(await sign({ scp: ' ', azp: 'x' })), cfg(), jwks);
   assert.equal(r.ok, false);
+});
+
+test('team mapping requests its own API by GUID while preserving explicit scopes and legacy defaults', () => {
+  const base = { MCP_OAUTH_ENABLE: 'true', MCP_SERVER_URL: 'https://mcp.example',
+    OAUTH_TENANT_ID: 'tenant', OAUTH_CLIENT_ID: 'app', OAUTH_CLIENT_SECRET: 'fixture' };
+  const mapped = { ...base, BOOKSTACK_TEAM_MAP_FILE: 'teams.json' };
+  assert.equal(loadOAuthConfig(base)!.scopes, 'openid profile offline_access api://app/.default');
+  assert.equal(loadOAuthConfig(mapped)!.scopes, 'openid profile offline_access app/.default');
+  assert.equal(loadOAuthConfig(mapped)!.audience, 'api://app');
+  assert.equal(loadOAuthConfig({ ...mapped, OAUTH_AUDIENCE: 'api://other' })!.scopes,
+    'openid profile offline_access api://other/.default');
+  assert.equal(loadOAuthConfig({ ...mapped, OAUTH_SCOPES: 'custom' })!.scopes, 'custom');
 });

@@ -70,8 +70,12 @@ export function loadOAuthConfig(env: NodeJS.ProcessEnv): OAuthConfig | null {
   }
 
   const audience = env.OAUTH_AUDIENCE || `api://${clientId}`;
+  // Entra rejects api://<self> as the requested resource for a client
+  // calling its own API (AADSTS90009). Keep legacy deployments unchanged.
+  const resource = env.BOOKSTACK_TEAM_MAP_FILE !== undefined && audience === `api://${clientId}`
+    ? clientId : audience;
   const scopes =
-    env.OAUTH_SCOPES || `openid profile offline_access ${audience}/.default`;
+    env.OAUTH_SCOPES || `openid profile offline_access ${resource}/.default`;
   const writeRole = env.OAUTH_WRITE_ROLE || "Writer";
   const serviceRole = env.OAUTH_SERVICE_ROLE || "";
   const serviceAppIds = (env.OAUTH_SERVICE_APP_IDS || "")
