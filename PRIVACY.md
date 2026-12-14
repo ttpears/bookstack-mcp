@@ -41,7 +41,9 @@ includes those changes. Check the source revision of the version you run.
   codes and refresh tokens with Microsoft, and fetches signing keys to validate
   bearer tokens. The proxy processes client IDs, redirect URIs, OAuth state and
   PKCE values, token responses and token claims. It uses the subject and roles
-  to bind HTTP sessions and select configured BookStack credentials. Token
+  to bind HTTP sessions and select configured BookStack credentials. Personal
+  mapping also uses the signed tenant and user object IDs to look up the
+  enrolled BookStack account. BookStack can attribute edits to that account. Token
   responses are returned to the requesting MCP client.
 - **Optional Redis:** When OAuth is enabled and `REDIS_URL` is configured, OAuth
   broker state is sent to that Redis instance. Its hosting, access controls,
@@ -60,6 +62,13 @@ output. The process still makes network requests to the configured BookStack
 instance and, when used, remote image sources. HTTP mode accepts MCP requests
 over an HTTP listener, which defaults to `127.0.0.1`. Remote hosting introduces
 an operator and any configured proxies or infrastructure into the data path.
+
+Optional team and personal mapping files reside on the server. The operator
+maintains app role assignments or tenant and user object IDs together with
+credential references. Protect these files as identity data. The server loads
+the mappings and referenced environment credentials into memory at startup.
+Removing an enrollment requires updating the operator's file and restarting
+all replicas. Revoke the token in BookStack to stop its use immediately.
 
 BookStack credentials are supplied through environment variables or client
 configuration. HTTP clients can optionally supply credentials per request when
@@ -80,7 +89,7 @@ content in transit. See [SECURITY.md](./SECURITY.md).
 Requests and responses are processed in memory. Book ID-to-slug mappings are
 cached in memory, with a ten-minute bulk refresh interval; this is not a
 guaranteed deletion deadline for individual cache entries. HTTP transports and,
-in OAuth mode, subject/write-role bindings are held in memory. The default HTTP
+in OAuth mode, subject, mapped identity and access level are held in memory. The default HTTP
 session idle timeout is thirty minutes and is configurable; session closure,
 expiry and process shutdown release the corresponding application state.
 

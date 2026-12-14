@@ -3,7 +3,7 @@ import { spawn } from 'node:child_process';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { exportJWK, generateKeyPair, SignJWT } from 'jose';
 
-import test from 'node:test';
+import test, { type TestContext } from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -52,11 +52,18 @@ test('mapping is explicit, validated and independent of global tokens', t => {
   assert.equal(resolveTeam(map, ['Unknown']), undefined);
 });
 
-test('signed HTTP requests isolate team clients and invalidate stale sessions', async t => {
+const tenantId = 'aaaaaaaa-1234-4123-8123-123456789abc';
+const alice = 'bbbbbbbb-1234-4123-8123-123456789abc';
+const bob = 'cccccccc-1234-4123-8123-123456789abc';
+
+async function mappedServer(t: TestContext, personal = false) {
   const dir = mkdtempSync(join(tmpdir(), 'team-http-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
-  const path = join(dir, 'teams.json');
-  writeFileSync(path, JSON.stringify(rows));
+  const path = join(dir, 'accounts.json');
+  writeFileSync(path, JSON.stringify(personal ? [
+    { tenantId, objectId: alice, credential: 'ALICE', access: 'write' },
+    { tenantId, objectId: bob, credential: 'BOB' },
+  ] : rows));
   const api = createServer((req, res) => {
     const identity = req.headers.authorization?.split(' ')[1].split(':')[0];
     res.setHeader('Content-Type', 'application/json');
@@ -70,19 +77,23 @@ test('signed HTTP requests isolate team clients and invalidate stale sessions', 
   const jwk = { ...await exportJWK(publicKey), kid: 'k', alg: 'RS256' };
   // Serve only the test tenant's signing keys. Production still verifies the signed JWT.
   const preload = join(dir, 'keys.mjs');
-  writeFileSync(preload, 'globalThis.fetch = async url => { if (String(url) !== "https://login.microsoftonline.com/tenant/discovery/v2.0/keys") throw Error("Unexpected request"); return Response.json(' + JSON.stringify({ keys: [jwk] }) + '); };');
-  const port = 8469;
+  writeFileSync(preload, 'globalThis.fetch = async url => { if (String(url) !== "https://login.microsoftonline.com/' + tenantId + '/discovery/v2.0/keys") throw Error("Unexpected request"); return Response.json(' + JSON.stringify({ keys: [jwk] }) + '); };');
+  const port = personal ? 8470 : 8469;
   const base = 'http://127.0.0.1:' + port;
   const child = spawn(process.execPath, ['--import', 'tsx', '--import', pathToFileURL(preload).href,
     fileURLToPath(new URL('../index.ts', import.meta.url))], {
     stdio: 'ignore',
     env: {
       ...process.env, MCP_TRANSPORT: 'http', MCP_HTTP_HOST: '127.0.0.1', MCP_HTTP_PORT: String(port),
-      MCP_OAUTH_ENABLE: 'true', MCP_SERVER_URL: base, OAUTH_TENANT_ID: 'tenant',
+      MCP_OAUTH_ENABLE: 'true', MCP_SERVER_URL: base, OAUTH_TENANT_ID: tenantId,
+      OAUTH_SERVICE_ROLE: 'Service', OAUTH_SERVICE_APP_IDS: 'service', OAUTH_WRITE_ROLE: 'Writer',
       OAUTH_CLIENT_ID: 'app', OAUTH_CLIENT_SECRET: 'unused', REDIS_URL: '',
-      BOOKSTACK_ALLOW_REQUEST_CREDENTIALS: 'false', BOOKSTACK_TEAM_MAP_FILE: path,
+      BOOKSTACK_ALLOW_REQUEST_CREDENTIALS: 'false', BOOKSTACK_TEAM_MAP_FILE: personal ? undefined : path,
+      BOOKSTACK_USER_MAP_FILE: personal ? path : undefined,
+      BOOKSTACK_USER_ALICE_TOKEN_ID: 'alice', BOOKSTACK_USER_ALICE_TOKEN_SECRET: 'one',
+      BOOKSTACK_USER_BOB_TOKEN_ID: 'bob', BOOKSTACK_USER_BOB_TOKEN_SECRET: 'two',
       BOOKSTACK_BASE_URL: 'http://127.0.0.1:' + (api.address() as any).port,
-      BOOKSTACK_TOKEN_ID: '', BOOKSTACK_TOKEN_SECRET: '',
+      BOOKSTACK_TOKEN_ID: personal ? 'shared' : '', BOOKSTACK_TOKEN_SECRET: personal ? 'unused' : '',
       BOOKSTACK_TEAM_IT_READ_TOKEN_ID: 'it', BOOKSTACK_TEAM_IT_READ_TOKEN_SECRET: 'a',
       BOOKSTACK_TEAM_IT_WRITE_TOKEN_ID: 'writer', BOOKSTACK_TEAM_IT_WRITE_TOKEN_SECRET: 'b',
       MCP_UPLOAD_BASE_URL: base, BOOKSTACK_UPLOAD_DIR: join(dir, 'uploads'),
@@ -96,8 +107,8 @@ test('signed HTTP requests isolate team clients and invalidate stale sessions', 
     assert.ok(Date.now() < deadline && child.exitCode === null, 'server startup failed');
     await new Promise(resolve => setTimeout(resolve, 80));
   }
-  const sign = (roles: string[], sub = 'user') => new SignJWT({ scp: 'access', roles })
-    .setProtectedHeader({ alg: 'RS256', kid: 'k' }).setIssuer('https://login.microsoftonline.com/tenant/v2.0')
+  const sign = (roles: string[], sub = 'user', claims = {}) => new SignJWT({ scp: 'access', roles, ...claims })
+    .setProtectedHeader({ alg: 'RS256', kid: 'k' }).setIssuer('https://login.microsoftonline.com/' + tenantId + '/v2.0')
     .setAudience('app').setSubject(sub).setExpirationTime('5m').sign(privateKey);
   let id = 0;
   async function post(token: string, session?: string, method = 'tools/list', params = {}, headers = {}) {
@@ -114,6 +125,11 @@ test('signed HTTP requests isolate team clients and invalidate stale sessions', 
     assert.ok(r.session, String(r.status));
     return r.session;
   }
+  return { sign, init, post };
+}
+
+test('signed HTTP requests isolate team clients and invalidate stale sessions', async t => {
+  const { sign, init, post } = await mappedServer(t);
   const it = await sign(['IT.Read', 'Writer']);
   const hr = await sign(['HR.Read']);
   const writer = await sign(['IT.Write']);
@@ -157,4 +173,47 @@ test('signed HTTP requests isolate team clients and invalidate stale sessions', 
   assert.equal((await post(it, active)).status, 200);
   assert.equal((await post(unmapped, active)).status, 403);
   assert.equal((await post(it, active)).status, 404);
+});
+
+test('personal HTTP sessions require a verified enrolled user and never fall back to a shared token', async t => {
+  const { sign, init, post } = await mappedServer(t, true);
+  const a = { tid: tenantId, oid: alice };
+  const b = { tid: tenantId, oid: bob };
+  const writer = await sign(['Writer'], 'a', a);
+  const reader = await sign([], 'a', a);
+  const bobToken = await sign(['Writer'], 'b', { ...b, email: 'alice@example.org' });
+  const sa = await init(writer);
+  const sb = await init(bobToken);
+  // A different subject cannot use or evict Alice's session, even with her object ID.
+  assert.equal((await post(await sign(['Writer'], 'other', a), sa)).status, 403);
+  assert.equal((await post(await sign([], 'other'), sa)).status, 403);
+  assert.equal((await post(writer, sa)).status, 200);
+  const page = async (token: string, session: string) => {
+    const r = await post(token, session, 'tools/call', { name: 'get_page', arguments: { id: 1 } });
+    return JSON.parse(r.result.content[0].text);
+  };
+  const results = await Promise.all([page(writer, sa), page(bobToken, sb)]);
+  assert.deepEqual(results.map(p => p.content), ['alice', 'bob']);
+  for (const p of results) assert.ok(p.url.includes('/books/' + p.content + '/page/page'));
+  const resource = await post(bobToken, sb, 'resources/read', { uri: 'bookstack://page/1' });
+  assert.match(resource.result.contents[0].text, /bob/);
+  const canWrite = async (token: string, session: string) =>
+    (await post(token, session)).result.tools.some(tool => tool.name === 'update_page');
+  assert.equal(await canWrite(writer, sa), true);
+  assert.equal(await canWrite(bobToken, sb), false);
+  assert.equal((await post(await sign(['Writer'], 'a', b), sa)).status, 403);
+  assert.equal((await post(writer, sa, 'tools/list', {}, { 'X-Bookstack-Token-Secret': 'override' })).status, 403);
+  assert.equal((await post(reader, sa)).status, 404);
+  assert.equal((await post(writer, sa)).status, 404);
+  assert.equal(await canWrite(reader, await init(reader)), false);
+  for (const claims of [
+    { email: 'alice@example.org', preferred_username: 'alice' },
+    { oid: alice }, { tid: tenantId }, { ...a, tid: bob }, { ...a, oid: tenantId },
+    { ...a, idtyp: 'app', azp: 'service' },
+  ]) {
+    const token = await sign(['Service', 'Writer'], 'unmapped', claims);
+    assert.equal((await post(token, undefined, 'initialize')).status, 403);
+  }
+  assert.equal((await post(await sign([], 'b', { tid: tenantId }), sb)).status, 403);
+  assert.equal((await post(bobToken, sb)).status, 404);
 });

@@ -9,7 +9,7 @@ This guide covers a private Docker service and a public HTTPS connector with Mic
 | Deployment | Who can call it? | BookStack access |
 |---|---|---|
 | Internal HTTP without OAuth | Anyone able to reach the service | Shared configured token; writes default off |
-| Public HTTP with Entra OAuth | Users admitted by the Entra app and presenting a valid bearer token | Shared read/write service account or [team mapping](CONFIGURATION.md#entra-team-mapping) |
+| Public HTTP with Entra OAuth | Users admitted by the Entra app and presenting a valid bearer token | Shared accounts, [team mapping](CONFIGURATION.md#entra-team-mapping) or [personal mapping](CONFIGURATION.md#entra-personal-accounts) |
 
 HTTP without OAuth has no built-in caller authentication. Keep it on a trusted private network, or supply an authenticated gateway. `MCP_HTTP_ALLOWED_HOSTS` validates the destination hostname; it does not authenticate users.
 
@@ -81,6 +81,19 @@ flowchart LR
 ```
 
 The following steps and Compose example use shared accounts. For [team mapping](CONFIGURATION.md#entra-team-mapping), replace the global reader/writer roles and assignments with team roles. Mount the policy file, pass its path and team credentials into the container, and remove the shared token variables and their Compose requirements. Use a build containing this feature.
+
+For [personal mapping](CONFIGURATION.md#entra-personal-accounts), keep the Entra application and writer role. Give each person their own BookStack token with **Access System API**. Replace the shared token entries in the Compose example with the following entries under `environment` and mount the enrollment file under the service's `volumes`. Repeat the credential pair for each enrolled alias.
+
+```yaml
+    environment:
+      BOOKSTACK_USER_MAP_FILE: /etc/bookstack/users.json
+      BOOKSTACK_USER_ALICE_TOKEN_ID: "${BOOKSTACK_USER_ALICE_TOKEN_ID:?}"
+      BOOKSTACK_USER_ALICE_TOKEN_SECRET: "${BOOKSTACK_USER_ALICE_TOKEN_SECRET:?}"
+    volumes:
+      - ./users.json:/etc/bookstack/users.json:ro
+```
+
+Test with two accounts that have different book permissions. Confirm a private page stays hidden in search and direct reads for the other user. Make a disposable edit as a writer and check the author in BookStack's revision history.
 
 ### Register the Entra application
 

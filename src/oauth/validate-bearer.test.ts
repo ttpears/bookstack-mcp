@@ -72,12 +72,14 @@ test('an empty scp counts as app-only', async () => {
   assert.equal(r.ok, false);
 });
 
-test('team mapping requests its own API by GUID while preserving explicit scopes and legacy defaults', () => {
+test('account mapping requests its own API by GUID while preserving explicit scopes and legacy defaults', () => {
   const base = { MCP_OAUTH_ENABLE: 'true', MCP_SERVER_URL: 'https://mcp.example',
     OAUTH_TENANT_ID: 'tenant', OAUTH_CLIENT_ID: 'app', OAUTH_CLIENT_SECRET: 'fixture' };
   const mapped = { ...base, BOOKSTACK_TEAM_MAP_FILE: 'teams.json' };
   assert.equal(loadOAuthConfig(base)!.scopes, 'openid profile offline_access api://app/.default');
   assert.equal(loadOAuthConfig(mapped)!.scopes, 'openid profile offline_access app/.default');
+  assert.equal(loadOAuthConfig({ ...base, BOOKSTACK_USER_MAP_FILE: 'users.json' })!.scopes,
+    'openid profile offline_access app/.default');
   assert.equal(loadOAuthConfig(mapped)!.audience, 'api://app');
   assert.equal(loadOAuthConfig({ ...mapped, OAUTH_AUDIENCE: 'api://other' })!.scopes,
     'openid profile offline_access api://other/.default');

@@ -1,10 +1,11 @@
 import { StreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/streamableHttp.js";
 
-// Per-session auth binding (OAuth mode only): subject, team and resolved write status, fixed at init.
+// Per-session auth binding (OAuth mode only): subject, mapped identity and resolved write status, fixed at init.
 export interface SessionAuthBinding {
   sub?: string;
   isWriter: boolean;
   team?: string;
+  principal?: string;
 }
 
 // Production traffic shows SSE streams recycling roughly every 5 minutes as normal,
@@ -98,7 +99,9 @@ export class SessionRegistry {
   /** A session's tool set and upstream token must match every request's roles. */
   validateAuth(sessionId: string, current: SessionAuthBinding | null): 'ok' | 'forbidden' | 'permissions_changed' {
     const bound = this.getAuth(sessionId);
-    if (!bound?.sub || !current?.sub || bound.sub !== current.sub) return 'forbidden';
+    if (!bound?.sub || !current?.sub || bound.sub !== current.sub || bound.principal !== current.principal) {
+      return 'forbidden';
+    }
     if (bound.team !== current.team || bound.isWriter !== current.isWriter) {
       this.evict(sessionId);
       return 'permissions_changed';

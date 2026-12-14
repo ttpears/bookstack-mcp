@@ -11,8 +11,8 @@ Boolean switches enable a feature when their value is `true` (case-insensitive).
 | Variable | Default | Meaning |
 |---|---|---|
 | `BOOKSTACK_BASE_URL` | Required | Base URL, e.g. `https://wiki.example.com`; include a deployment subpath if applicable |
-| `BOOKSTACK_TOKEN_ID` | Required outside team mapping | Native BookStack API token ID |
-| `BOOKSTACK_TOKEN_SECRET` | Required outside team mapping | Matching API token secret |
+| `BOOKSTACK_TOKEN_ID` | Required outside mapping modes | Native BookStack API token ID |
+| `BOOKSTACK_TOKEN_SECRET` | Required outside mapping modes | Matching API token secret |
 | `BOOKSTACK_ENABLE_WRITE` | `false` | Register write tools in non-OAuth mode; does not grant BookStack permissions |
 | `BOOKSTACK_INSECURE_SKIP_TLS_VERIFY` | `false` | Disable outgoing BookStack TLS verification; emits a warning. Prefer installing the issuing CA |
 | `BOOKSTACK_TIMEOUT_MS` | `30000` | Timeout for each outbound BookStack HTTP attempt |
@@ -48,17 +48,45 @@ HTTP sessions are held in memory. Restarting or expiring a session requires the 
 |---|---|---|---|
 | Stdio or HTTP without OAuth, writes disabled | Registered | Absent | `BOOKSTACK_TOKEN_*` |
 | Stdio or HTTP without OAuth, writes enabled | Registered | Registered | `BOOKSTACK_TOKEN_*` for both |
-| HTTP with OAuth, reader | Registered | Absent | `BOOKSTACK_TOKEN_*` |
-| HTTP with OAuth, writer role and complete write pair | Registered | Registered | `BOOKSTACK_WRITE_TOKEN_*` for both reads and writes |
-| HTTP with OAuth, writer role but no complete write pair | Registered | Absent | `BOOKSTACK_TOKEN_*`; startup warns |
+| HTTP with OAuth, shared reader | Registered | Absent | `BOOKSTACK_TOKEN_*` |
+| HTTP with OAuth, shared writer role and complete write pair | Registered | Registered | `BOOKSTACK_WRITE_TOKEN_*` for both reads and writes |
+| HTTP with OAuth, shared writer role but no complete write pair | Registered | Absent | `BOOKSTACK_TOKEN_*`; startup warns |
+| HTTP with Entra team mapping | Assigned team | Team write role | Team service account |
+| HTTP with Entra personal mapping | Enrolled user | Write enrollment and writer role | Enrolled user's own token |
 
 In OAuth mode `BOOKSTACK_ENABLE_WRITE` does not unlock writes. Keep the base account read-only in BookStack itself. Limit the write account's content access and operations too. Administrative tools can be visible yet fail with 403 if the account lacks permission.
 
-**Shared accounts are a content-access boundary.** Entra sign-in selects a service account; it does not map a user to a native BookStack account. Readers normally see the read account's content, and writers see the write account's content. BookStack records service-account activity rather than each Entra user's native identity. `{created_by:me}` means the effective BookStack account.
+**Shared accounts are a content-access boundary.** In shared mode Entra sign-in selects a service account; it does not map a user to a native BookStack account. Readers normally see the read account's content, and writers see the write account's content. BookStack records service-account activity rather than each Entra user's native identity. `{created_by:me}` means the effective BookStack account.
+
+### Entra personal accounts
+
+Use this mode for one HTTP endpoint where reads, edits and audit records follow each person's native BookStack account. Available in source builds after 5.9.0. No directory lookups or Graph permissions are needed to resolve a user.
+
+1. Configure [HTTP with Entra OAuth](SETUP.md#public-connector-with-entra-oauth) using a tenant GUID for `OAUTH_TENANT_ID`. For a single app registration, leave `OAUTH_SCOPES` unset to use the client GUID for its own API.
+2. Verify the user's identity in the tenant and confirm which BookStack account they control. Have the user or administrator create a dedicated expiring token on that account with **Access System API**. Check the token ID against the intended account before enabling the mapping. The server trusts this administrator-approved pairing. It cannot detect two different tokens belonging to the same BookStack account.
+3. Inject `BOOKSTACK_USER_ALICE_TOKEN_ID` and `BOOKSTACK_USER_ALICE_TOKEN_SECRET` from your secret store. Replace `ALICE` with an alias beginning with an uppercase letter and containing only uppercase letters, digits and underscores. Keep tokens out of the enrollment file, repository and client configuration.
+4. Set `BOOKSTACK_USER_MAP_FILE` to the server path of a read-only, administrator-controlled JSON file. Use the directory's **Tenant ID** and the user's **Object ID** in that directory, including for guest users. Each row maps the verified [Entra tenant and object claims](https://learn.microsoft.com/en-us/entra/identity-platform/claims-validation) to one credential alias. Email addresses and display names are never used for matching.
+
+```json
+[
+  {
+    "tenantId": "aaaaaaaa-1234-4123-8123-123456789abc",
+    "objectId": "bbbbbbbb-1234-4123-8123-123456789abc",
+    "credential": "ALICE",
+    "access": "read"
+  }
+]
+```
+
+**Access.** Omit `access` for read-only tools. To allow writes, set it to `write` and assign the user the `OAUTH_WRITE_ROLE` app role (default `Writer`). BookStack still checks the token owner's permissions. A role change in a new bearer invalidates a session whose write access changed. Existing tokens can retain previous roles until expiry.
+
+**Isolation.** Only enrolled delegated users are admitted. Missing or unknown IDs, app-only callers and either BookStack credential header are denied. Shared credentials are ignored even on upstream failure. Sessions, private slug caches and uploads stay bound to their owner. Startup rejects invalid files, mismatched tenants, duplicate identities or token IDs, missing token pairs and combinations with team mapping or `BOOKSTACK_ALLOW_REQUEST_CREDENTIALS=true`.
+
+**Rotation and revocation.** Configuration loads at startup. To rotate a token, inject its replacement, recreate all replicas, verify access and revoke the previous token. For immediate offboarding, revoke the personal token in BookStack first, remove the enrollment and its secret pair, then restart all replicas. Keep the file set to `[]` to deny everyone after removing the last user. Unsetting the variable restores the legacy configuration and may re-enable shared credentials.
 
 ### Entra team mapping
 
-Available in builds containing the team mapping feature (after 5.9.0). Leave `BOOKSTACK_TEAM_MAP_FILE` unset for the existing shared-account behavior. Setting it requires HTTP and Entra OAuth. Mount the file read-only and use an absolute path inside the server, for example `/etc/bookstack/teams.json`.
+Available in builds containing the team mapping feature (after 5.9.0). Leave both map variables unset for the existing shared-account behavior. Setting it requires HTTP and Entra OAuth. Mount the file read-only and use an absolute path inside the server, for example `/etc/bookstack/teams.json`.
 
 When the same app registration acts as both OAuth client and API, leave `OAUTH_SCOPES` unset. Team mapping requests `openid profile offline_access <client-id>/.default` using the bare client GUID. An explicit `api://<client-id>/.default` scope can trigger [AADSTS90009](https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes). The Application ID URI stays `api://<client-id>`. Explicit scopes and separate resource audiences still take precedence.
 
@@ -134,7 +162,7 @@ These settings apply to the HTTP OAuth broker. Configure the matching Entra appl
 | `OAUTH_CLIENT_ID` | Required with OAuth | Application/client ID |
 | `OAUTH_CLIENT_SECRET` | Required with OAuth | Client secret **value**, held server-side |
 | `OAUTH_AUDIENCE` | `api://<client-id>` | Resource audience |
-| `OAUTH_SCOPES` | `openid profile offline_access <audience>/.default` | Upstream sign-in scopes. [Team mapping](#entra-team-mapping) uses the client GUID for its own API |
+| `OAUTH_SCOPES` | `openid profile offline_access <audience>/.default` | Upstream sign-in scopes. Team and personal mapping use the client GUID for their own API |
 | `OAUTH_WRITE_ROLE` | `Writer` | Entra app-role value granting write mode |
 | `OAUTH_SERVICE_ROLE` | Unset: app-only tokens refused | Entra app-role value an app-only (client-credentials) caller must carry; such callers are read-only |
 | `OAUTH_SERVICE_APP_IDS` | Unset: app-only tokens refused | Comma-separated client IDs allowed to call with app-only tokens; needs `OAUTH_SERVICE_ROLE` too |

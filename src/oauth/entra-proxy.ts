@@ -40,6 +40,8 @@ export interface OAuthConfig {
 export interface BearerResult {
   ok: boolean;
   sub?: string;
+  tid?: string;
+  oid?: string;
   roles?: string[];
   isWriter?: boolean;
   service?: boolean; // an app-only (client-credentials) caller
@@ -72,7 +74,8 @@ export function loadOAuthConfig(env: NodeJS.ProcessEnv): OAuthConfig | null {
   const audience = env.OAUTH_AUDIENCE || `api://${clientId}`;
   // Entra rejects api://<self> as the requested resource for a client
   // calling its own API (AADSTS90009). Keep legacy deployments unchanged.
-  const resource = env.BOOKSTACK_TEAM_MAP_FILE !== undefined && audience === `api://${clientId}`
+  const mapped = env.BOOKSTACK_TEAM_MAP_FILE !== undefined || env.BOOKSTACK_USER_MAP_FILE !== undefined;
+  const resource = mapped && audience === `api://${clientId}`
     ? clientId : audience;
   const scopes =
     env.OAUTH_SCOPES || `openid profile offline_access ${resource}/.default`;
@@ -243,6 +246,8 @@ export async function validateBearer(
     return {
       ok: true,
       sub,
+      tid: typeof payload.tid === 'string' ? payload.tid : undefined,
+      oid: typeof payload.oid === 'string' ? payload.oid : undefined,
       roles,
       isWriter: roles.includes(cfg.writeRole),
     };
