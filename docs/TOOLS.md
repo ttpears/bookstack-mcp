@@ -43,6 +43,16 @@ These 23 tools appear only when [write-mode requirements](CONFIGURATION.md#crede
 | `create_comment` / `update_comment` / `delete_comment` | Comment HTML, threaded replies, archive/unarchive (v25.11+) |
 | `restore_deleted` / `permanently_delete` | Use a recycle-bin `deletion_id`; administrative permissions required |
 
+### Links in descriptions
+
+Books, chapters, and shelves have a plain `description` and a `description_html` (BookStack v23.12+, up to 2,000 characters). Writing `description` replaces the stored HTML with plain text, which removes any links. To set or keep links, pass `description_html` to the create or update tool:
+
+```json
+{"id": 12, "description_html": "<p><a href=\"https://example.com/docs\">Docs</a></p>"}
+```
+
+To change part of an existing description, read `description_html` with `get_book`, `get_chapter`, or `get_shelf` first and send the whole value back. BookStack keeps only simple elements (`p`, `a`, `ol`, `ul`, `li`, `strong`, `span`, `em`, `br`, `code`) and drops text outside a top-level element. If both fields are sent, `description_html` wins. Omit both to leave the description unchanged.
+
 ## Find and read documentation
 
 Start with a targeted search, then fetch only the relevant pages:
