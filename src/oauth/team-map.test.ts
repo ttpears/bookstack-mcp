@@ -148,5 +148,13 @@ test('signed HTTP requests isolate team clients and invalidate stale sessions', 
   assert.equal((await post(it, w)).status, 404);
   assert.equal((await post(await sign(['HR.Read', 'IT.Write']), b)).status, 403);
   assert.equal((await post(hr, b)).status, 404);
-  assert.equal((await post(await sign([]))).status, 403);
+  const unmapped = await sign([]);
+  assert.equal((await post(unmapped)).status, 403);
+
+  // Losing all team roles revokes only the authenticated caller's own session.
+  const active = await init(it);
+  assert.equal((await post(await sign([], 'other'), active)).status, 403);
+  assert.equal((await post(it, active)).status, 200);
+  assert.equal((await post(unmapped, active)).status, 403);
+  assert.equal((await post(it, active)).status, 404);
 });
