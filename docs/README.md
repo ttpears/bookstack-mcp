@@ -29,4 +29,4 @@ OAuth sign-in and BookStack content permissions are separate layers. Check the [
 
 These guides describe the current source on `main`. For an installed release, use the documentation at its Git tag, for example [v5.7.1](https://github.com/ttpears/bookstack-mcp/tree/v5.7.1). Documentation changes on `main` appear in the npm README at the next package publication.
 
-Historical implementation notes are in the [release index](releases/README.md); downloadable assets and the full history are on [GitHub Releases](https://github.com/ttpears/bookstack-mcp/releases). Comments require BookStack v25.11+, and page revision summaries require v26.09+.
+Historical implementation notes are in the [release index](releases/README.md); downloadable assets and the full history are on [GitHub Releases](https://github.com/ttpears/bookstack-mcp/releases). Comments require BookStack v25.11+, page revision summaries require v26.09+, and the revision tools require v26.12+.

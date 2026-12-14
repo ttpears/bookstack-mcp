@@ -140,7 +140,7 @@ Follow the [HTTPS/Entra runbook](SETUP.md#public-connector-with-entra-oauth), th
 
 ## Verify any client
 
-1. Check the client lists BookStack tools. Read-only mode has 21; writes add 22.
+1. Check the client lists BookStack tools. Read-only mode has 24; writes add 24.
 2. Call `get_books` with `{"count": 5}` to verify the real API connection. An HTTP `/health` response alone does not do this.
 3. Search for a known visible page and read it with `get_page`; confirm the returned URL and content.
 4. If enabling writes, test on disposable content and read it back. Confirm a read-only account cannot change content.
