@@ -42,7 +42,7 @@ Add this entry to your client's MCP configuration, replacing the example values:
   "mcpServers": {
     "bookstack": {
       "command": "npx",
-      "args": ["-y", "bookstack-mcp@5.9.0"],
+      "args": ["-y", "bookstack-mcp@5.10.0"],
       "env": {
         "BOOKSTACK_BASE_URL": "https://wiki.example.com",
         "BOOKSTACK_TOKEN_ID": "your-token-id",
@@ -53,7 +53,7 @@ Add this entry to your client's MCP configuration, replacing the example values:
 }
 ```
 
-This configuration contains credentials: keep it private and outside version control. It pins the reviewed release `5.9.0`; update the exact version deliberately when upgrading. The repository's native plugin/extension launchers also pin a matching npm version.
+This configuration contains credentials: keep it private and outside version control. It pins the reviewed release `5.10.0`; update the exact version deliberately when upgrading. The repository's native plugin/extension launchers also pin a matching npm version.
 
 Restart the client, check that BookStack tools appear, and ask: **“List the books I can access, then find our onboarding guide and link to it.”** This verifies MCP connectivity and BookStack access. Starting `npx` without the required settings fails; starting it in a terminal with settings waits for MCP input rather than opening a web interface.
 
@@ -76,7 +76,7 @@ See the [complete tool reference and recipes](docs/TOOLS.md) for all 44 tool nam
 
 To enable writes in **non-OAuth** mode, set `BOOKSTACK_ENABLE_WRITE=true` and use a BookStack token with the corresponding permissions. By default Entra OAuth uses shared service accounts, with a separate write token for the configured writer role.
 
-Source builds after 5.9.0 also support [team mapping](docs/CONFIGURATION.md#entra-team-mapping) by Entra app role or [personal mapping](docs/CONFIGURATION.md#entra-personal-accounts) by tenant and user object ID. Choose personal mapping when BookStack must enforce each user's own permissions and record their name on edits. An administrator must enroll each account.
+Version 5.10.0 adds [team mapping](docs/CONFIGURATION.md#entra-team-mapping) by Entra app role or [personal mapping](docs/CONFIGURATION.md#entra-personal-accounts) by tenant and user object ID. Choose personal mapping when BookStack must enforce each user's own permissions and record their name on edits. An administrator must enroll each account.
 
 ### Editing pages safely
 

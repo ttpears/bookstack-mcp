@@ -17,7 +17,7 @@ Entra users do not automatically get their own BookStack permissions. Read the [
 
 ## Images and prerequisites
 
-Public release images are available at `ghcr.io/ttpears/bookstack-mcp` for Linux amd64 and arm64; ordinary public pulls do not need a GHCR token. Use a fixed release such as `:5.9.0` for reproducible deployment. `:5.9` and `:latest` move as releases are published. Pin an image digest when exact image identity is required.
+Public release images are available at `ghcr.io/ttpears/bookstack-mcp` for Linux amd64 and arm64; ordinary public pulls do not need a GHCR token. Use a fixed release such as `:5.10.0` for reproducible deployment. `:5.10` and `:latest` move as releases are published. Pin an image digest when exact image identity is required.
 
 Non-draft, same-repository PRs also publish amd64 preview images named `:branch-<sanitized-branch-name>`. Fork PRs build without publishing; drafts skip previews. Previews are for testing and do not publish npm packages.
 
@@ -37,7 +37,7 @@ Create `.env` with the three required BookStack values from [`.env.example`](../
 ```yaml
 services:
   bookstack-mcp:
-    image: ghcr.io/ttpears/bookstack-mcp:5.9.0
+    image: ghcr.io/ttpears/bookstack-mcp:5.10.0
     restart: unless-stopped
     environment:
       MCP_TRANSPORT: "http"
@@ -80,7 +80,7 @@ flowchart LR
   MCP -->|Read account or write account| Wiki[BookStack API]
 ```
 
-The following steps and Compose example use shared accounts. For [team mapping](CONFIGURATION.md#entra-team-mapping), replace the global reader/writer roles and assignments with team roles. Mount the policy file, pass its path and team credentials into the container, and remove the shared token variables and their Compose requirements. Use a build containing this feature.
+The following steps and Compose example use shared accounts. For [team mapping](CONFIGURATION.md#entra-team-mapping), replace the global reader/writer roles and assignments with team roles. Mount the policy file, pass its path and team credentials into the container, and remove the shared token variables and their Compose requirements. Both mapping modes require version 5.10.0 or later.
 
 For [personal mapping](CONFIGURATION.md#entra-personal-accounts), keep the Entra application and writer role. Give each person their own BookStack token with **Access System API**. Replace the shared token entries in the Compose example with the following entries under `environment` and mount the enrollment file under the service's `volumes`. Repeat the credential pair for each enrolled alias.
 
@@ -136,7 +136,7 @@ Add the OAuth values to your private `.env`. For this example, the proxy already
 ```yaml
 services:
   bookstack-mcp:
-    image: ghcr.io/ttpears/bookstack-mcp:5.9.0
+    image: ghcr.io/ttpears/bookstack-mcp:5.10.0
     restart: unless-stopped
     environment:
       MCP_TRANSPORT: "http"

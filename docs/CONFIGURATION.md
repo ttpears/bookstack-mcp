@@ -60,7 +60,7 @@ In OAuth mode `BOOKSTACK_ENABLE_WRITE` does not unlock writes. Keep the base acc
 
 ### Entra personal accounts
 
-Use this mode for one HTTP endpoint where reads, edits and audit records follow each person's native BookStack account. Available in source builds after 5.9.0. No directory lookups or Graph permissions are needed to resolve a user.
+Use this mode for one HTTP endpoint where reads, edits and audit records follow each person's native BookStack account. Available since 5.10.0. No directory lookups or Graph permissions are needed to resolve a user.
 
 1. Configure [HTTP with Entra OAuth](SETUP.md#public-connector-with-entra-oauth) using a tenant GUID for `OAUTH_TENANT_ID`. For a single app registration, leave `OAUTH_SCOPES` unset to use the client GUID for its own API.
 2. Verify the user's identity in the tenant and confirm which BookStack account they control. Have the user or administrator create a dedicated expiring token on that account with **Access System API**. Check the token ID against the intended account before enabling the mapping. The server trusts this administrator-approved pairing. It cannot detect two different tokens belonging to the same BookStack account.
@@ -86,7 +86,7 @@ Use this mode for one HTTP endpoint where reads, edits and audit records follow 
 
 ### Entra team mapping
 
-Available in builds containing the team mapping feature (after 5.9.0). Leave both map variables unset for the existing shared-account behavior. Setting it requires HTTP and Entra OAuth. Mount the file read-only and use an absolute path inside the server, for example `/etc/bookstack/teams.json`.
+Available since 5.10.0. Leave both map variables unset for the existing shared-account behavior. Setting it requires HTTP and Entra OAuth. Mount the file read-only and use an absolute path inside the server, for example `/etc/bookstack/teams.json`.
 
 When the same app registration acts as both OAuth client and API, leave `OAUTH_SCOPES` unset. Team mapping requests `openid profile offline_access <client-id>/.default` using the bare client GUID. An explicit `api://<client-id>/.default` scope can trigger [AADSTS90009](https://learn.microsoft.com/en-us/entra/identity-platform/reference-error-codes). The Application ID URI stays `api://<client-id>`. Explicit scopes and separate resource audiences still take precedence.
 
