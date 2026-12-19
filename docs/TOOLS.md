@@ -202,7 +202,7 @@ HTTP URL sources require `BOOKSTACK_IMAGE_ALLOWED_HOSTS=images.example.com` (inc
 - **Export:** pass `{"id": 42, "format": "pdf"}` to `export_page`, or use `html`, `markdown`, `plaintext`, or `zip`. Text formats return content; PDF/ZIP return BookStack web download URLs, which may require a separate browser login. A URL is not a downloaded local file.
 - **Link attachment:** `create_attachment` takes `name`, `uploaded_to`, and `link`. File attachments already in BookStack can be listed/read, but this create tool adds URLs rather than uploading file bytes.
 - **File attachment:** see [Attach a file](#attach-a-file).
-- **Comment:** `create_comment` takes `page_id` and `html`; use `parent_id` to reply. `update_comment` can change `html` or set `archived` to `true`/`false`. These endpoints require BookStack v25.11+.
+- **Comment:** `create_comment` takes `page_id` and `html`; to reply, pass the parent comment's `local_id` (not its `id`) as `parent_id`. `update_comment` can change `html` or set `archived` to `true`/`false`. These endpoints require BookStack v25.11+.
 - **Page history:** list revisions with `get_revisions` (`{"page_id": 42, "sort": "-id"}` for newest first), then pass a revision's `id`, not its `revision_number`, to `get_revision`, `get_revision_changes`, or `restore_revision`. Restoring replaces the page's current name and content. These endpoints require BookStack v26.12+ and permission to view revisions.
 - **Recovery:** get the **deletion ID** from `get_recycle_bin`, then call `restore_deleted` with `{"deletion_id": 123}`. This is not the original page/book/chapter ID. `permanently_delete` uses the same deletion ID and is irreversible. Do not assume attachments, images, or comments have the same recovery path as pages.
 
