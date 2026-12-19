@@ -655,6 +655,9 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
 
   // Register write tools if enabled
   if (config.enableWrite) {
+    // Plain descriptions drop links, so link lists in a description need the HTML field.
+    const descriptionHtmlSchema = z.string().max(2000).optional().describe("Optional: Description as HTML, up to 2000 characters. Use it to set or keep links. BookStack keeps only p, a, ol, ul, li, strong, span, em, br and code, and needs a top-level element such as <p>. Replaces the whole description and wins over description when both are sent.");
+
     writeTool(
       "create_image",
       {
@@ -684,6 +687,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
         inputSchema: {
           name: z.string().describe("Book name"),
           description: z.string().optional().describe("Optional: Book description"),
+          description_html: descriptionHtmlSchema,
           tags: z.array(z.object({
             name: z.string(),
             value: z.string()
@@ -694,6 +698,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
         const book = await client.createBook({
           name: args.name,
           description: args.description,
+          description_html: args.description_html,
           tags: args.tags as any
         });
         return {
@@ -710,6 +715,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
           book_id: z.coerce.number().min(1).describe("Book ID where the chapter will be created"),
           name: z.string().describe("Chapter name"),
           description: z.string().optional().describe("Optional: Chapter description"),
+          description_html: descriptionHtmlSchema,
           tags: z.array(z.object({
             name: z.string(),
             value: z.string()
@@ -721,6 +727,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
           book_id: args.book_id,
           name: args.name,
           description: args.description,
+          description_html: args.description_html,
           tags: args.tags as any
         });
         return {
@@ -737,6 +744,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
           id: z.coerce.number().min(1),
           name: z.string().optional().describe("New book name"),
           description: z.string().optional().describe("New book description"),
+          description_html: descriptionHtmlSchema,
           tags: z.array(z.object({
             name: z.string(),
             value: z.string()
@@ -747,6 +755,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
         const book = await client.updateBook(args.id, {
           name: args.name,
           description: args.description,
+          description_html: args.description_html,
           tags: args.tags as any
         });
         return {
@@ -763,6 +772,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
           id: z.coerce.number().min(1),
           name: z.string().optional().describe("New chapter name"),
           description: z.string().optional().describe("New chapter description"),
+          description_html: descriptionHtmlSchema,
           book_id: z.coerce.number().min(1).optional().describe("Optional: Move chapter to this book"),
           priority: z.coerce.number().int().min(0).optional().describe("Optional: Reorder chapter within its book (non-negative integer, lower sorts first)"),
           tags: z.array(z.object({
@@ -775,6 +785,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
         const chapter = await client.updateChapter(args.id, {
           name: args.name,
           description: args.description,
+          description_html: args.description_html,
           book_id: args.book_id,
           priority: args.priority,
           tags: args.tags as any
@@ -891,6 +902,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
         inputSchema: {
           name: z.string().describe("Shelf name"),
           description: z.string().optional().describe("Shelf description"),
+          description_html: descriptionHtmlSchema,
           books: z.array(z.coerce.number()).optional().describe("Array of book IDs to add to the shelf"),
           tags: z.array(z.object({
             name: z.string(),
@@ -902,6 +914,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
         const shelf = await client.createShelf({
           name: args.name,
           description: args.description,
+          description_html: args.description_html,
           books: args.books,
           tags: args.tags as any
         });
@@ -919,6 +932,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
           id: z.coerce.number().min(1),
           name: z.string().optional().describe("New shelf name"),
           description: z.string().optional().describe("New shelf description"),
+          description_html: descriptionHtmlSchema,
           books: z.array(z.coerce.number()).optional().describe("Array of book IDs"),
           tags: z.array(z.object({
             name: z.string(),
@@ -930,6 +944,7 @@ function registerTools(server: McpServer, client: BookStackClient, config: BookS
         const shelf = await client.updateShelf(args.id, {
           name: args.name,
           description: args.description,
+          description_html: args.description_html,
           books: args.books,
           tags: args.tags as any
         });

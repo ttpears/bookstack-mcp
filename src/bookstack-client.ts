@@ -845,6 +845,7 @@ export class BookStackClient {
   async createBook(data: {
     name: string;
     description?: string;
+    description_html?: string;
     tags?: Tag[];
   }): Promise<any> {
     if (!this.enableWrite) {
@@ -858,6 +859,7 @@ export class BookStackClient {
     book_id: number;
     name: string;
     description?: string;
+    description_html?: string;
     tags?: Tag[];
   }): Promise<any> {
     if (!this.enableWrite) {
@@ -870,6 +872,7 @@ export class BookStackClient {
   async updateBook(id: number, data: {
     name?: string;
     description?: string;
+    description_html?: string;
     tags?: Tag[];
   }): Promise<any> {
     if (!this.enableWrite) {
@@ -882,6 +885,7 @@ export class BookStackClient {
   async updateChapter(id: number, data: {
     name?: string;
     description?: string;
+    description_html?: string;
     book_id?: number;
     priority?: number;
     tags?: Tag[];
@@ -1268,6 +1272,7 @@ export class BookStackClient {
   async createShelf(data: {
     name: string;
     description?: string;
+    description_html?: string;
     books?: number[];
     tags?: Tag[];
   }): Promise<any> {
@@ -1281,6 +1286,7 @@ export class BookStackClient {
   async updateShelf(id: number, data: {
     name?: string;
     description?: string;
+    description_html?: string;
     books?: number[];
     tags?: Tag[];
   }): Promise<any> {

@@ -28,6 +28,7 @@ Identify the failing layer: startup → MCP transport → caller authentication 
 | Content cut off | Follow `content_next_offset` using the same format until `null`. Search/list previews are not complete source |
 | Attributes/includes lost after editing | Use `format: "raw"` for WYSIWYG source, not rendered `html`. Recover original source from page history if necessary |
 | Markdown source disappeared | Saving `html` clears Markdown. Restore from history and edit Markdown pages via `markdown` |
+| Links disappeared from a book, chapter, or shelf description | `description` is plain text and replaces the stored HTML. Send `description_html` instead |
 | Tags disappeared | Supplying `tags` replaces the full list. Read existing tags first; omit the field to preserve them |
 | Changelog / comments unavailable | Revision `changelog` requires BookStack v26.09+ (older versions ignore it); comment endpoints need v25.11+ |
 | PDF/ZIP download asks for login | It is a BookStack web-export URL, not a local file or token-bearing download. Authenticate in the browser |
