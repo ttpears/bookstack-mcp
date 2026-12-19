@@ -22,7 +22,7 @@ If the search is empty, try a distinctive word from a visible title. For a permi
 
 ## Read tools
 
-These 21 tools are registered in read-only mode. BookStack permissions can still deny individual calls.
+These 24 tools are registered in read-only mode. BookStack permissions can still deny individual calls.
 
 | Tool | Purpose / key arguments |
 |---|---|
@@ -34,6 +34,8 @@ These 21 tools are registered in read-only mode. BookStack permissions can still
 | `get_shelves` / `get_shelf` | List shelves; read a shelf and its books |
 | `get_attachments` / `get_attachment` | List files/links; get metadata and a `download_url` |
 | `get_comments` / `get_comment` | List, optionally by `page_id`; read a comment (BookStack v25.11+) |
+| `get_revisions` / `get_revision` | List page revisions, optionally by `page_id`; read one in a selected format (BookStack v26.12+) |
+| `get_revision_changes` | HTML diff of a revision against the one before it (v26.12+) |
 | `list_images` | List gallery images, optionally by `uploaded_to` page ID |
 | `find_users` | Resolve partial name/email/slug to a user slug; requires administrative access |
 | `get_recycle_bin` | List deletions; requires administrative access |
@@ -44,7 +46,7 @@ Most list tools default to `offset: 0`, `count: 50`, with count capped at 500 wh
 
 ## Write tools
 
-These 23 tools appear only when [write-mode requirements](CONFIGURATION.md#credentials-and-permissions) are met. Two more, the upload tools in the table, also need [upload slots](CONFIGURATION.md#file-upload-slots) turned on. Tool visibility is not a grant of BookStack permission.
+These 24 tools appear only when [write-mode requirements](CONFIGURATION.md#credentials-and-permissions) are met. Two more, the upload tools in the table, also need [upload slots](CONFIGURATION.md#file-upload-slots) turned on. Tool visibility is not a grant of BookStack permission.
 
 | Tool | Purpose / important behavior |
 |---|---|
@@ -57,7 +59,18 @@ These 23 tools appear only when [write-mode requirements](CONFIGURATION.md#crede
 | `create_image` / `delete_image` | Upload gallery image bytes from a file/URL, or delete an image and thumbnails |
 | `create_upload_slot` / `create_file_attachment` | HTTP only, opt-in: get a one-time URL to send a file to, then attach it to a page ([details](#attach-a-file)) |
 | `create_comment` / `update_comment` / `delete_comment` | Comment HTML, threaded replies, archive/unarchive (v25.11+) |
+| `restore_revision` | Put a page back to an earlier revision (v26.12+) |
 | `restore_deleted` / `permanently_delete` | Use a recycle-bin `deletion_id`; administrative permissions required |
+
+### Links in descriptions
+
+Books, chapters, and shelves have a plain `description` and a `description_html` (BookStack v23.12+, up to 2,000 characters). Writing `description` replaces the stored HTML with plain text, which removes any links. To set or keep links, pass `description_html` to the create or update tool:
+
+```json
+{"id": 12, "description_html": "<p><a href=\"https://example.com/docs\">Docs</a></p>"}
+```
+
+To change part of an existing description, read `description_html` with `get_book`, `get_chapter`, or `get_shelf` first and send the whole value back. BookStack keeps only simple elements (`p`, `a`, `ol`, `ul`, `li`, `strong`, `span`, `em`, `br`, `code`) and drops text outside a top-level element. If both fields are sent, `description_html` wins. Omit both to leave the description unchanged.
 
 ## Find and read documentation
 
@@ -190,6 +203,7 @@ HTTP URL sources require `BOOKSTACK_IMAGE_ALLOWED_HOSTS=images.example.com` (inc
 - **Link attachment:** `create_attachment` takes `name`, `uploaded_to`, and `link`. File attachments already in BookStack can be listed/read, but this create tool adds URLs rather than uploading file bytes.
 - **File attachment:** see [Attach a file](#attach-a-file).
 - **Comment:** `create_comment` takes `page_id` and `html`; use `parent_id` to reply. `update_comment` can change `html` or set `archived` to `true`/`false`. These endpoints require BookStack v25.11+.
+- **Page history:** list revisions with `get_revisions` (`{"page_id": 42, "sort": "-id"}` for newest first), then pass a revision's `id`, not its `revision_number`, to `get_revision`, `get_revision_changes`, or `restore_revision`. Restoring replaces the page's current name and content. These endpoints require BookStack v26.12+ and permission to view revisions.
 - **Recovery:** get the **deletion ID** from `get_recycle_bin`, then call `restore_deleted` with `{"deletion_id": 123}`. This is not the original page/book/chapter ID. `permanently_delete` uses the same deletion ID and is irreversible. Do not assume attachments, images, or comments have the same recovery path as pages.
 
 ## Attach a file

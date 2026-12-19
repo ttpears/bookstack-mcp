@@ -84,7 +84,7 @@ For development from a checkout, see [CONTRIBUTING.md](CONTRIBUTING.md). The ser
 | Export | `export_page`, `export_book`, `export_chapter` as HTML, Markdown, plaintext, PDF, or ZIP |
 | Maintain content | Optional create/update/delete tools, gallery image uploads, and recycle-bin operations |
 
-See the [complete tool reference and recipes](docs/TOOLS.md) for pagination, tags, image policies, and version requirements. Read-only sessions expose 21 tools. Write access adds 23, and HTTP upload slots add two more for writers. MCP `tools/list` on your connected server is authoritative for argument schemas and enabled tools.
+See the [complete tool reference and recipes](docs/TOOLS.md) for pagination, tags, image policies, and version requirements. Read-only sessions expose 24 tools. Write access adds 24, and HTTP upload slots add two more for writers. MCP `tools/list` on your connected server is authoritative for argument schemas and enabled tools.
 
 To enable writes in **non-OAuth** mode, set `BOOKSTACK_ENABLE_WRITE=true` and use a BookStack token with the corresponding permissions. By default Entra OAuth uses shared service accounts, with a separate write token for the configured writer role.
 
