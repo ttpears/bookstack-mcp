@@ -72,6 +72,25 @@ function readEditableSource(page: any): { field: 'markdown' | 'html'; content: s
   return { field: 'html', content: page.raw_html };
 }
 
+const DEFAULT_CONTENT_LIMIT = 50000;
+
+/** Character-range slicing so very large page content can be paginated. */
+function sliceContent(content: string, options?: { offset?: number; limit?: number }) {
+  const offset = Math.max(0, options?.offset ?? 0);
+  const limit = Math.max(1, options?.limit ?? DEFAULT_CONTENT_LIMIT);
+  const slice = content.substring(offset, offset + limit);
+  const nextOffset = offset + slice.length;
+  const truncated = nextOffset < content.length;
+  return {
+    content_total_chars: content.length,
+    content_offset: offset,
+    content_returned_chars: slice.length,
+    content_truncated: truncated,
+    content_next_offset: truncated ? nextOffset : null,
+    content: slice
+  };
+}
+
 const MAX_EDITS = 50;
 
 export interface PageEdit {
@@ -197,6 +216,7 @@ export interface Page {
 }
 
 export type PageContentFormat = 'markdown' | 'html' | 'text' | 'raw';
+export type RevisionContentFormat = 'raw' | 'html' | 'markdown';
 
 export interface Chapter {
   id: number;
@@ -506,15 +526,6 @@ export class BookStackClient {
         : format === 'text' ? page.text
         : page.markdown) || '';
 
-    // Character-range slicing so very large pages can be paginated
-    const DEFAULT_LIMIT = 50000;
-    const offset = Math.max(0, options?.offset ?? 0);
-    const limit = Math.max(1, options?.limit ?? DEFAULT_LIMIT);
-    const totalChars = fullContent.length;
-    const slice = fullContent.substring(offset, offset + limit);
-    const nextOffset = offset + slice.length;
-    const truncated = nextOffset < totalChars;
-
     // Strip duplicate large fields from the base page object. raw_html is the
     // unprocessed editor source BookStack returns alongside html/markdown/text;
     // leaving it in would bypass the limit/offset pagination and can blow past
@@ -526,12 +537,7 @@ export class BookStackClient {
       url,
       word_count: countWords(page),
       content_format: format,
-      content_total_chars: totalChars,
-      content_offset: offset,
-      content_returned_chars: slice.length,
-      content_truncated: truncated,
-      content_next_offset: truncated ? nextOffset : null,
-      content: slice
+      ...sliceContent(fullContent, options)
     };
   }
 
@@ -1409,6 +1415,64 @@ export class BookStackClient {
     }
     const response = await this.client.delete(`/attachments/${id}`);
     return response.data;
+  }
+
+  // Page revisions (BookStack v26.12+)
+  async getRevisions(options?: {
+    pageId?: number;
+    offset?: number;
+    count?: number;
+    sort?: string;
+  }): Promise<any> {
+    const params: any = {
+      offset: options?.offset || 0,
+      count: Math.min(options?.count || 50, 500)
+    };
+    if (options?.pageId) params['filter[page_id]'] = options.pageId;
+    if (options?.sort) params.sort = options.sort;
+
+    const response = await this.client.get('/revisions', { params });
+    return response.data;
+  }
+
+  async getRevision(id: number, options?: {
+    format?: RevisionContentFormat;
+    offset?: number;
+    limit?: number;
+  }): Promise<any> {
+    const response = await this.client.get(`/revisions/${id}`);
+    const { html, raw_html, markdown, text: _t, ...meta } = response.data;
+    // Markdown is stored only when the revision was saved from Markdown, so the
+    // raw source is the default that always has content.
+    const format = options?.format ?? 'raw';
+    const contentByFormat = { raw: raw_html, html, markdown };
+    return {
+      ...meta,
+      content_format: format,
+      ...sliceContent(contentByFormat[format] || '', options)
+    };
+  }
+
+  async getRevisionChanges(id: number, options?: {
+    offset?: number;
+    limit?: number;
+  }): Promise<any> {
+    const response = await this.client.get(`/revisions/${id}/changes`);
+    const { html_diff, ...meta } = response.data;
+    return { id, ...meta, content_format: 'html_diff', ...sliceContent(html_diff || '', options) };
+  }
+
+  async restoreRevision(id: number): Promise<any> {
+    if (!this.enableWrite) {
+      throw new PublicError('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
+    }
+    // The page lock is keyed by page, so look the page up before restoring.
+    const revision = await this.client.get(`/revisions/${id}`);
+    const pageId = revision.data.page_id;
+    return await withPageEditLock(`${this.baseUrl}#${pageId}`, async () => {
+      await this.client.put(`/revisions/${id}`);
+      return { restored: true, revision_id: id, page_id: pageId };
+    });
   }
 
   // Comments (BookStack v25.11+)

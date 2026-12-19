@@ -9,7 +9,7 @@
 
 Connect an AI assistant to your [BookStack](https://www.bookstackapp.com) wiki through the [Model Context Protocol](https://modelcontextprotocol.io). Search documentation, answer questions with source links, summarize books, and optionally maintain pages and other content.
 
-**Read-only by default.** The server exposes 21 read tools and, when enabled, 23 write tools, plus two file-upload tools on HTTP servers that turn upload slots on. BookStack permissions still apply to every API request. Use a dedicated account with access to only the content the assistant should see.
+**Read-only by default.** The server exposes 24 read tools and, when enabled, 24 write tools, plus two file-upload tools on HTTP servers that turn upload slots on. BookStack permissions still apply to every API request. Use a dedicated account with access to only the content the assistant should see.
 
 ## Quick Start
 
@@ -72,7 +72,7 @@ For development from a checkout, see [CONTRIBUTING.md](CONTRIBUTING.md). The ser
 | Export | `export_page`, `export_book`, `export_chapter` as HTML, Markdown, plaintext, PDF, or ZIP |
 | Maintain content | Optional create/update/delete tools, gallery image uploads, and recycle-bin operations |
 
-See the [complete tool reference and recipes](docs/TOOLS.md) for all 44 tool names, pagination, tags, image policies, and version requirements. MCP `tools/list` on your connected server is authoritative for argument schemas and enabled tools.
+See the [complete tool reference and recipes](docs/TOOLS.md) for all 48 tool names, pagination, tags, image policies, and version requirements. MCP `tools/list` on your connected server is authoritative for argument schemas and enabled tools.
 
 To enable writes in **non-OAuth** mode, set `BOOKSTACK_ENABLE_WRITE=true` and use a BookStack token with the corresponding permissions. By default Entra OAuth uses shared service accounts, with a separate write token for the configured writer role.
 
