@@ -20,8 +20,12 @@ Start with the [README quick start](../README.md#quick-start), then choose the g
 |---|---|---|---|
 | Local stdio | Access to the local client/process | Configured token account | Desktop or CLI assistant |
 | Internal Streamable HTTP | Trusted network or operator-supplied gateway | Configured token account | LibreChat on a private Docker network |
-| HTTP with Entra OAuth | Entra bearer token on each MCP request | Shared read or write account selected by role | Remote connector |
-| HTTP with request credentials enabled | Same HTTP/OAuth boundary as above | Caller's paired headers, with environment fallback | Client-managed BookStack credentials |
+| HTTP with Entra OAuth (default account model) | Entra bearer token | Shared read or write account selected by role | Remote connector with shared visibility |
+| HTTP with [team mapping](CONFIGURATION.md#entra-team-mapping) | Entra bearer token with team app roles | Account for the assigned team and access level | Separate departments on one endpoint |
+| HTTP with [personal mapping](CONFIGURATION.md#entra-personal-accounts) | Entra bearer token with enrolled tenant and object IDs | User's own BookStack account | Individual permissions and edit attribution |
+| HTTP with request credentials enabled | Trusted network, gateway or Entra OAuth | Caller's paired headers, with environment fallback | Client-managed BookStack credentials |
+
+From v5.10.0, choose either team or personal mapping for a single [Entra endpoint](SETUP.md#public-connector-with-entra-oauth). Both modes keep tokens on the server, reject BookStack credential headers and deny unmapped callers. Leave both maps unset to keep the existing account model.
 
 OAuth sign-in and BookStack content permissions are separate layers. Check the [credential matrix](CONFIGURATION.md#credentials-and-permissions) before sharing a server with users who should see different content.
 

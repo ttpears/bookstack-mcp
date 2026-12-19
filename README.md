@@ -9,9 +9,17 @@
 
 Connect an AI assistant to your [BookStack](https://www.bookstackapp.com) wiki through the [Model Context Protocol](https://modelcontextprotocol.io). Search documentation, answer questions with source links, summarize books, and optionally maintain pages and other content.
 
-**Read-only by default.** The server exposes 24 read tools and, when enabled, 24 write tools, plus two file-upload tools on HTTP servers that turn upload slots on. BookStack permissions still apply to every API request. Use a dedicated account with access to only the content the assistant should see.
+**Read-only by default.** BookStack checks every request against the selected account's permissions. Start with an account that can read only the content you want the assistant to see.
+
+[Client setup](docs/CLIENTS.md) · [Docker and Entra](docs/SETUP.md) · [Tools and recipes](docs/TOOLS.md) · [Troubleshooting](docs/TROUBLESHOOTING.md) · [All guides](docs/README.md)
 
 ## Quick Start
+
+**Already have a connector URL?** Add the supplied `/mcp` URL in your [HTTP client](docs/CLIENTS.md#connect-to-an-existing-server), then [verify access](docs/CLIENTS.md#verify-any-client). Your administrator manages the server.
+
+**Hosting for a team?** Start with the [connection models](docs/README.md#choose-a-connection-model) to choose whose permissions apply, then follow the [deployment guide](docs/SETUP.md).
+
+**Running locally?** Your client launches the server over stdio. You need the wiki URL and a BookStack API token. No public endpoint or Entra app is required.
 
 ### 1. Create a BookStack API token
 
@@ -25,11 +33,13 @@ Also grant **Export Content** to read WYSIWYG pages as Markdown: BookStack store
 |---|---|
 | Claude Desktop | Install the `.mcpb` bundle from the [latest release](https://github.com/ttpears/bookstack-mcp/releases/latest) under **Settings → Extensions**, then enter the three BookStack settings |
 | Claude Code | [Marketplace or direct CLI setup](docs/CLIENTS.md#claude-code) |
-| Codex or Gemini CLI | [Native plugin and extension setup](docs/CLIENTS.md#codex) |
+| Codex | [Native plugin or CLI setup](docs/CLIENTS.md#codex) |
+| Gemini CLI | [Install the extension](docs/CLIENTS.md#gemini-cli) |
 | Cursor | [Native plugin or manual MCP setup](docs/CLIENTS.md#cursor) |
 | Any local MCP client | Use the stdio configuration below |
-| LibreChat / shared Docker service | [Internal HTTP deployment](docs/SETUP.md#internal-http-service) |
-| Remote connector with Microsoft sign-in | [HTTPS and Entra OAuth deployment](docs/SETUP.md#public-connector-with-entra-oauth) |
+| LibreChat | [Local stdio or Streamable HTTP](docs/CLIENTS.md#librechat) |
+
+Use the instructions for **one** client. Continue to step 3 only for manual configuration.
 
 For npm-based installations, use a supported Node.js LTS release (Node 24 recommended; CI also uses Node 22). The published package declares `node >=18`; that minimum is not a recommendation to run an unsupported Node release. Docker includes its own Node runtime.
 
@@ -55,7 +65,9 @@ Add this entry to your client's MCP configuration, replacing the example values:
 
 This configuration contains credentials: keep it private and outside version control. It pins the reviewed release `5.10.0`; update the exact version deliberately when upgrading. The repository's native plugin/extension launchers also pin a matching npm version.
 
-Restart the client, check that BookStack tools appear, and ask: **“List the books I can access, then find our onboarding guide and link to it.”** This verifies MCP connectivity and BookStack access. Starting `npx` without the required settings fails; starting it in a terminal with settings waits for MCP input rather than opening a web interface.
+### Verify the connection
+
+Restart your client and ask **“Use BookStack to list up to five books I can read.”** Compare the result with a book you know the configured account can access. Then try the [first search](docs/TOOLS.md#first-search). If tools are missing or a call fails, use the [diagnostic checklist](docs/TROUBLESHOOTING.md#quick-diagnosis).
 
 ## Client Configuration
 
@@ -72,7 +84,7 @@ For development from a checkout, see [CONTRIBUTING.md](CONTRIBUTING.md). The ser
 | Export | `export_page`, `export_book`, `export_chapter` as HTML, Markdown, plaintext, PDF, or ZIP |
 | Maintain content | Optional create/update/delete tools, gallery image uploads, and recycle-bin operations |
 
-See the [complete tool reference and recipes](docs/TOOLS.md) for all 48 tool names, pagination, tags, image policies, and version requirements. MCP `tools/list` on your connected server is authoritative for argument schemas and enabled tools.
+See the [complete tool reference and recipes](docs/TOOLS.md) for pagination, tags, image policies, and version requirements. Read-only sessions expose 24 tools. Write access adds 24, and HTTP upload slots add two more for writers. MCP `tools/list` on your connected server is authoritative for argument schemas and enabled tools.
 
 To enable writes in **non-OAuth** mode, set `BOOKSTACK_ENABLE_WRITE=true` and use a BookStack token with the corresponding permissions. By default Entra OAuth uses shared service accounts, with a separate write token for the configured writer role.
 
