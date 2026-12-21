@@ -27,7 +27,7 @@ jobs:
 
       - name: Scan plugin locally
         id: scan
-        uses: hashgraph-online/ai-plugin-scanner-action@66a786b6ae4d10838e8e019102e2313e59909e28 # v1.2.824
+        uses: hashgraph-online/ai-plugin-scanner-action@5dcda50129c310b1c3c6865e57c1904e45d5cd14 # v1.2.827
         with:
           plugin_dir: '.'
           mode: scan
@@ -72,7 +72,7 @@ jobs:
 
       - name: Scan summary for HOL
         id: summary
-        uses: hashgraph-online/ai-plugin-scanner-action@66a786b6ae4d10838e8e019102e2313e59909e28 # v1.2.824
+        uses: hashgraph-online/ai-plugin-scanner-action@5dcda50129c310b1c3c6865e57c1904e45d5cd14 # v1.2.827
         with:
           plugin_dir: '.'
           mode: scan
