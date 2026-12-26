@@ -52,7 +52,7 @@ Add this entry to your client's MCP configuration, replacing the example values:
   "mcpServers": {
     "bookstack": {
       "command": "npx",
-      "args": ["-y", "bookstack-mcp@5.10.0"],
+      "args": ["-y", "bookstack-mcp@5.10.1"],
       "env": {
         "BOOKSTACK_BASE_URL": "https://wiki.example.com",
         "BOOKSTACK_TOKEN_ID": "your-token-id",
@@ -63,7 +63,7 @@ Add this entry to your client's MCP configuration, replacing the example values:
 }
 ```
 
-This configuration contains credentials: keep it private and outside version control. It pins the reviewed release `5.10.0`; update the exact version deliberately when upgrading. The repository's native plugin/extension launchers also pin a matching npm version.
+This configuration contains credentials: keep it private and outside version control. It pins the reviewed release `5.10.1`; update the exact version deliberately when upgrading. The repository's native plugin/extension launchers also pin a matching npm version.
 
 ### Verify the connection
 
