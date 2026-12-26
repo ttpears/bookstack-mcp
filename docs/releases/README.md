@@ -6,6 +6,7 @@ These notes explain selected releases. GitHub Releases has the full history and 
 
 | Version | Notes |
 |---|---|
+| [5.10.1](v5.10.1.md) | Threaded comment replies, page history and rich descriptions |
 | [5.10.0](v5.10.0.md) | Map Entra users or teams to separate BookStack accounts |
 | [5.9.0](v5.9.0.md) | File uploads, atomic page edits, plain text and compact write receipts |
 | [5.8.0](v5.8.0.md) | Partial page edits with exact literal matching |
