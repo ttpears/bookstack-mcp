@@ -1507,7 +1507,9 @@ export class BookStackClient {
     if (!this.enableWrite) {
       throw new PublicError('Write operations are disabled. Set BOOKSTACK_ENABLE_WRITE=true to enable.');
     }
-    const response = await this.client.post('/comments', data);
+    // The API takes the parent comment as reply_to and ignores unknown fields.
+    const { parent_id, ...comment } = data;
+    const response = await this.client.post('/comments', { ...comment, reply_to: parent_id });
     return response.data;
   }
 
